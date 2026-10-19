@@ -2,7 +2,7 @@ import Application from "../application/application";
 
 import {ElasticService, MessageLogger} from "@shared/elastic";
 import elasticConfig from "../infrastructure/elastic/elastic.config";
-import messagesConfig from "../infrastructure/elastic/messages.config";
+import messagesConfig from "../infrastructure/elastic/elastic-messages.config";
 import BattleOperationLogger from "../infrastructure/elastic/battle-operation-logger";
 
 import HealthUseCase from "../application/use-cases/health/health";
