@@ -1,7 +1,7 @@
 import EngineStream from "../types/engine.stream";
 import * as engineProto from "../../../contracts/proto/engine";
 import logger from "@shared/logger";
-import type {MessageLogger} from "@shared/message-logger";
+import type {MessageLogger} from "@shared/persistent-logger";
 import {BATTLE_CHANNEL_PATH} from "../grpc.constants";
 
 export class EngineStreamContainer {
