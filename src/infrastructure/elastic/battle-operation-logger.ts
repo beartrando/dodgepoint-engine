@@ -1,4 +1,4 @@
-import type {ElasticService} from '@shared/elastic';
+import type {ElasticService} from '@shared/message-logger';
 
 import BattleEntity from '../../domain/battle/battle.entity';
 import BattleId from '../../domain/battle/value-objects/battle-id.vo';

@@ -1,7 +1,7 @@
 import * as engineProto from '../../../contracts/proto/engine';
 import * as emptyProto from '../../../contracts/proto/common/empty';
 import logger from "@shared/logger";
-import type {MessageLogger} from "@shared/elastic";
+import type {MessageLogger} from "@shared/message-logger";
 import BattleEntity from "../../../domain/battle/battle.entity";
 import BattleProtoMapper from "../mappers/battle.proto.mapper";
 import BattleMoveProtoMapper from "../mappers/battle-move.proto.mapper";
