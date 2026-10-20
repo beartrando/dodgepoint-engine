@@ -139,9 +139,7 @@ export class BattleService {
 
         this.engineStreamContainer.broadcast(resp);
 
-        const finished = battleEntity.status.equals(BattleStatus.create(BattleStatusEnum.Finished));
-
-        if (finished) {
+        if (battleEntity.status.equals(BattleStatus.create(BattleStatusEnum.Finished))) {
 
             this.jobService.enqueue(this.topicBattleTerminated, this.tracedBattleId(trackId, battleEntity.id));
 
