@@ -1,5 +1,9 @@
 import Application from "../application/application";
 
+import {ElasticService, MessageLogger} from "@shared/persistent-logger";
+import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
+import messagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
+
 import HealthUseCase from "../application/use-cases/health/health";
 import LivezUseCase from "../application/use-cases/health/livez";
 import ReadyzUseCase from "../application/use-cases/health/readyz";
@@ -45,10 +49,15 @@ import BattleTimeoutUseCase from "../application/use-cases/engine/battle-timeout
 import BattleStartUseCase from "../application/use-cases/engine/battle-start";
 import BattleStatusStartedRule from "../domain/battle/rules/battle-status-started.rule";
 
-
 function buildApplication() {
     // Infrastructure
     const authService = new AuthService(authConfig);
+
+    // Elasticsearch: операции по баттлам + транспортные сообщения (in/out)
+    const elasticService = new ElasticService(elasticConfig);
+
+    const messageLogger = new MessageLogger(elasticService, messagesConfig);
+
     const timerCallbackFactoryHolder = new TimerCallbackFactoryHolder<BattleId>();
     const timerService =
         new TimerService<string, BattleId>(timerCallbackFactoryHolder, domainBattleConfig.battleTurnTimeLimit);
@@ -103,7 +112,7 @@ function buildApplication() {
         battleStatusStartedRule
     );
 
-    const engineStreamContainer = new EngineStreamContainer();
+    const engineStreamContainer = new EngineStreamContainer(messageLogger);
 
     const battleService = new BattleService(
         battleTimeoutUseCase,
@@ -114,6 +123,7 @@ function buildApplication() {
         timerService,
         jobService,
         engineStreamContainer,
+        messageLogger,
         messageProducersConfig.battleStarted,
         messageProducersConfig.battleUpdated,
         messageProducersConfig.battleTerminated,
@@ -138,6 +148,7 @@ function buildApplication() {
     const engineHandler = new EngineHandler(
         battleService,
         engineStreamContainer,
+        messageLogger,
     );
 
     // Message consumers
@@ -147,7 +158,6 @@ function buildApplication() {
 
     const messageService = new MessageService(
         messageConfig,
-        messageConsumersConfig,
     );
 
     messageService.addConsumer(
@@ -182,6 +192,7 @@ function buildApplication() {
         jobService,
         messageService,
         cacheService,
+        elasticService,
     );
 }
 
