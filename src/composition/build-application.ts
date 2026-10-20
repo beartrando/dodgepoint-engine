@@ -1,9 +1,8 @@
 import Application from "../application/application";
 
 import {ElasticService, MessageLogger} from "@shared/persistent-logger";
-import elasticConfig from "../infrastructure/elastic/elastic.config";
-import messagesConfig from "../infrastructure/elastic/elastic-messages.config";
-import BattleOperationLogger from "../infrastructure/elastic/battle-operation-logger";
+import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
+import messagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
 
 import HealthUseCase from "../application/use-cases/health/health";
 import LivezUseCase from "../application/use-cases/health/livez";
@@ -50,7 +49,6 @@ import BattleTimeoutUseCase from "../application/use-cases/engine/battle-timeout
 import BattleStartUseCase from "../application/use-cases/engine/battle-start";
 import BattleStatusStartedRule from "../domain/battle/rules/battle-status-started.rule";
 
-
 function buildApplication() {
     // Infrastructure
     const authService = new AuthService(authConfig);
@@ -70,7 +68,6 @@ function buildApplication() {
         jobConfig,
         messageConfig,
         messageProducersConfig,
-        messageLogger,
     );
 
     const battleStatusStartedRule = new BattleStatusStartedRule();
@@ -117,9 +114,6 @@ function buildApplication() {
 
     const engineStreamContainer = new EngineStreamContainer(messageLogger);
 
-    // Elasticsearch: складываем операции по баттлам
-    const battleOperationLogger = new BattleOperationLogger(elasticService);
-
     const battleService = new BattleService(
         battleTimeoutUseCase,
         battleCreateUseCase,
@@ -129,7 +123,7 @@ function buildApplication() {
         timerService,
         jobService,
         engineStreamContainer,
-        battleOperationLogger,
+        messageLogger,
         messageProducersConfig.battleStarted,
         messageProducersConfig.battleUpdated,
         messageProducersConfig.battleTerminated,
@@ -164,8 +158,6 @@ function buildApplication() {
 
     const messageService = new MessageService(
         messageConfig,
-        messageConsumersConfig,
-        messageLogger,
     );
 
     messageService.addConsumer(

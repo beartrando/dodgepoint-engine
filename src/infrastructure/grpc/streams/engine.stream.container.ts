@@ -2,7 +2,7 @@ import EngineStream from "../types/engine.stream";
 import * as engineProto from "../../../contracts/proto/engine";
 import logger from "@shared/logger";
 import type {MessageLogger} from "@shared/persistent-logger";
-import {BATTLE_CHANNEL_PATH} from "../grpc.constants";
+import {BATTLE_CHANNEL_PATH} from "../../persistent-logger/stream-constant";
 
 export class EngineStreamContainer {
 
@@ -30,9 +30,8 @@ export class EngineStreamContainer {
 
         if (resp.battle) {
             void this.messageLogger?.logOut(
-                'grpc',
                 BATTLE_CHANNEL_PATH,
-                resp,
+                resp.battle,
                 resp.trackId,
             );
         }
