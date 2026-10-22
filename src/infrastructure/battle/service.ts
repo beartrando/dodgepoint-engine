@@ -18,7 +18,7 @@ import BattleStart from "../../domain/battle/value-objects/battle-start.vo";
 import BattleTimeoutUseCase from "../../application/use-cases/engine/battle-timeout";
 import BattleStartUseCase from "../../application/use-cases/engine/battle-start";
 import logger from "@shared/logger";
-import {getCurrentSpan, MessageLogger} from "@shared/persistent-logger";
+import {MessageLogger} from "@shared/persistent-logger";
 import {
     BATTLE_CREATE_PATH,
     BATTLE_LEAVE_PATH,
@@ -46,15 +46,6 @@ export class BattleService {
     ) {
     }
 
-    private withSpan(resp: engineProto.BattleResponse): engineProto.BattleResponse {
-        const span = getCurrentSpan();
-        if (span) {
-            resp.spanId = span.spanId;
-            resp.parentSpanId = span.parentSpanId ?? '';
-        }
-        return resp;
-    }
-
     async timeout(battleId: BattleId): Promise<void> {
         const trackId = randomUUID();
 
@@ -64,7 +55,7 @@ export class BattleService {
 
             this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
 
-            const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+            const resp = engineProto.BattleResponse.create({battle: battleObject, trackId})
             // logger.log(resp);
 
             try {
@@ -112,7 +103,7 @@ export class BattleService {
         this.jobService.enqueue(this.topicBattleStarted, this.tracedBattle(trackId, battleObject));
         this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
 
-        const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+        const resp = engineProto.BattleResponse.create({battle: battleObject, trackId})
         // logger.log(resp);
 
         this.engineStreamContainer.broadcast(resp);
@@ -145,7 +136,7 @@ export class BattleService {
 
         this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
 
-        const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+        const resp = engineProto.BattleResponse.create({battle: battleObject, trackId})
 
         this.engineStreamContainer.broadcast(resp);
 
@@ -192,7 +183,7 @@ export class BattleService {
 
         this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
 
-        const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+        const resp = engineProto.BattleResponse.create({battle: battleObject, trackId})
 
         this.engineStreamContainer.broadcast(resp);
 
@@ -220,7 +211,7 @@ export class BattleService {
 
             this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
 
-            const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+            const resp = engineProto.BattleResponse.create({battle: battleObject, trackId})
 
             this.engineStreamContainer.broadcast(resp);
 

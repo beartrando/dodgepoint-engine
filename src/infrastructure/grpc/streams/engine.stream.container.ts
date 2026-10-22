@@ -1,6 +1,7 @@
 import EngineStream from "../types/engine.stream";
 import * as engineProto from "../../../contracts/proto/engine";
 import logger from "@shared/logger";
+import {injectTraceparent} from "@shared/otel";
 import type {MessageLogger} from "@shared/persistent-logger";
 import {BATTLE_CHANNEL_PATH} from "../../persistent-logger/stream-constant";
 
@@ -35,6 +36,8 @@ export class EngineStreamContainer {
                 resp.trackId,
             );
         }
+
+        resp.traceparent = injectTraceparent();
 
         for (const stream of this.streams) {
             stream.write(resp);

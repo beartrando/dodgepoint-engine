@@ -1,8 +1,8 @@
 import * as engineProto from '../../../contracts/proto/engine';
 import * as emptyProto from '../../../contracts/proto/common/empty';
 import logger from "@shared/logger";
+import {injectTraceparent, runWithTraceparent} from "@shared/otel";
 import type {MessageLogger} from "@shared/persistent-logger";
-import {createSpan, extractSpanContext, runWithSpan} from "@shared/persistent-logger";
 import BattleEntity from "../../../domain/battle/battle.entity";
 import BattleProtoMapper from "../mappers/battle.proto.mapper";
 import BattleMoveProtoMapper from "../mappers/battle-move.proto.mapper";
@@ -30,8 +30,7 @@ export class EngineHandler {
         try {
             // слушаем входящие события от Streaming
             call.on("data", async (event: engineProto.BattleRequest) => {
-                const span = createSpan(extractSpanContext(event));
-                await runWithSpan(span, async () => {
+                await runWithTraceparent(event.traceparent, async () => {
                     try {
                         if (event.create) {
                             void this.messageLogger?.logIn(
@@ -68,9 +67,10 @@ export class EngineHandler {
                         } else if (event.ping) {
                             // logger.info('Streaming-engine stream Ping');
                             const ping = emptyProto.Empty.create({});
-                            call.write(engineProto.BattleResponse.create({ping}));
-
-                            // heartbeat — можно просто игнорировать или логировать
+                            call.write(engineProto.BattleResponse.create({
+                                ping,
+                                traceparent: injectTraceparent(),
+                            }));
                         }
                     } catch (err: any) {
                         console.error("Event error:", err);
