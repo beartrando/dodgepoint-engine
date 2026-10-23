@@ -10,6 +10,9 @@ import EngineStreamContainer from "../grpc/streams/engine.stream.container";
 import * as engineProto from "../../contracts/proto/engine";
 import * as battleProto from "../../contracts/proto/battle";
 import BattleProtoMapper from "../grpc/mappers/battle.proto.mapper";
+import BattleMoveProtoMapper from "../grpc/mappers/battle-move.proto.mapper";
+import BattleStartProtoMapper from "../grpc/mappers/battle-start-proto.mapper";
+import BattleLeaveProtoMapper from "../grpc/mappers/battle-leave.proto.mapper";
 import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
 import BattleStatusEnum from "../../domain/battle/enums/battle-status.enum";
 import BattleStatus from "../../domain/battle/value-objects/battle-status.vo";
@@ -69,7 +72,7 @@ export class BattleService {
 
         void this.messageLogger.logOut(
             BATTLE_TIMEOUT_PATH,
-            {battleId},
+            {battleId: battleId.value},
             trackId,
         );
         this.timerService.stop(battleId.value);
@@ -79,7 +82,7 @@ export class BattleService {
 
         void this.messageLogger.logIn(
             BATTLE_CREATE_PATH,
-            battleEntity,
+            BattleProtoMapper.toProto(battleEntity),
             trackId,
         );
 
@@ -113,7 +116,7 @@ export class BattleService {
 
         void this.messageLogger.logIn(
             BATTLE_MOVE_PATH,
-            battleMove,
+            BattleMoveProtoMapper.toProto(battleMove),
             trackId,
         );
 
@@ -157,7 +160,7 @@ export class BattleService {
     async start(battleStart: BattleStart, trackId?: string): Promise<void> {
         void this.messageLogger.logIn(
             BATTLE_START_PATH,
-            battleStart,
+            BattleStartProtoMapper.toProto(battleStart),
             trackId,
         );
 
@@ -198,7 +201,7 @@ export class BattleService {
 
         void this.messageLogger.logIn(
             BATTLE_LEAVE_PATH,
-            battleLeave,
+            BattleLeaveProtoMapper.toProto(battleLeave),
             trackId,
         );
 
