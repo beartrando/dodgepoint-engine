@@ -33,7 +33,6 @@ export class EngineStreamContainer {
             void this.messageLogger?.logOut(
                 BATTLE_CHANNEL_PATH,
                 resp.battle,
-                resp.trackId,
             );
         }
 

@@ -36,34 +36,30 @@ export class EngineHandler {
                             void this.messageLogger?.logIn(
                                 BATTLE_CHANNEL_PATH,
                                 event.create,
-                                event.trackId,
                             );
                             const battleEntity: BattleEntity = BattleProtoMapper.toDomain(event.create);
-                            await this.battleService.create(battleEntity, event.trackId);
+                            await this.battleService.create(battleEntity);
                         } else if (event.start) {
                             void this.messageLogger?.logIn(
                                 BATTLE_CHANNEL_PATH,
                                 event.start,
-                                event.trackId,
                             );
                             const battleStart = BattleStartProtoMapper.toDomain(event.start);
-                            await this.battleService.start(battleStart, event.trackId);
+                            await this.battleService.start(battleStart);
                         } else if (event.move) {
                             void this.messageLogger?.logIn(
                                 BATTLE_CHANNEL_PATH,
                                 event.move,
-                                event.trackId,
                             );
                             const battleMove = BattleMoveProtoMapper.toDomain(event.move);
-                            await this.battleService.move(battleMove, event.trackId);
+                            await this.battleService.move(battleMove);
                         } else if (event.leave) {
                             void this.messageLogger?.logIn(
                                 BATTLE_CHANNEL_PATH,
                                 event.leave,
-                                event.trackId,
                             );
                             const battleLeave = BattleLeaveProtoMapper.toDomain(event.leave);
-                            await this.battleService.leave(battleLeave, event.trackId);
+                            await this.battleService.leave(battleLeave);
                         } else if (event.ping) {
                             // logger.info('Streaming-engine stream Ping');
                             const ping = emptyProto.Empty.create({});
