@@ -1,4 +1,3 @@
-import {randomUUID} from "crypto";
 import {TimerServiceInterface} from "@shared/timer";
 import JobService from "../job/service";
 import BattleLeaveUseCase from "../../application/use-cases/engine/battle-leave";
@@ -10,6 +9,9 @@ import EngineStreamContainer from "../grpc/streams/engine.stream.container";
 import * as engineProto from "../../contracts/proto/engine";
 import * as battleProto from "../../contracts/proto/battle";
 import BattleProtoMapper from "../grpc/mappers/battle.proto.mapper";
+import BattleMoveProtoMapper from "../grpc/mappers/battle-move.proto.mapper";
+import BattleStartProtoMapper from "../grpc/mappers/battle-start-proto.mapper";
+import BattleLeaveProtoMapper from "../grpc/mappers/battle-leave.proto.mapper";
 import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
 import BattleStatusEnum from "../../domain/battle/enums/battle-status.enum";
 import BattleStatus from "../../domain/battle/value-objects/battle-status.vo";
@@ -18,7 +20,7 @@ import BattleStart from "../../domain/battle/value-objects/battle-start.vo";
 import BattleTimeoutUseCase from "../../application/use-cases/engine/battle-timeout";
 import BattleStartUseCase from "../../application/use-cases/engine/battle-start";
 import logger from "@shared/logger";
-import {getCurrentSpan, MessageLogger} from "@shared/persistent-logger";
+import {MessageLogger} from "@shared/persistent-logger";
 import {
     BATTLE_CREATE_PATH,
     BATTLE_LEAVE_PATH,
@@ -46,25 +48,14 @@ export class BattleService {
     ) {
     }
 
-    private withSpan(resp: engineProto.BattleResponse): engineProto.BattleResponse {
-        const span = getCurrentSpan();
-        if (span) {
-            resp.spanId = span.spanId;
-            resp.parentSpanId = span.parentSpanId ?? '';
-        }
-        return resp;
-    }
-
     async timeout(battleId: BattleId): Promise<void> {
-        const trackId = randomUUID();
-
         const battleEntity = await this.battleTimeoutUseCase.execute(battleId);
         if (battleEntity) {
             const battleObject = BattleProtoMapper.toProto(battleEntity);
 
-            this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
+            this.jobService.enqueue(this.topicBattleUpdated, battleObject);
 
-            const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+            const resp = engineProto.BattleResponse.create({battle: battleObject})
             // logger.log(resp);
 
             try {
@@ -73,23 +64,21 @@ export class BattleService {
                 logger.warn({err});
             }
         } else {
-            this.jobService.enqueue(this.topicBattleTerminated, this.tracedBattleId(trackId, battleId));
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleId.value});
         }
 
         void this.messageLogger.logOut(
             BATTLE_TIMEOUT_PATH,
-            {battleId},
-            trackId,
+            {battleId: battleId.value},
         );
         this.timerService.stop(battleId.value);
     }
 
-    async create(battleEntity: BattleEntity, trackId?: string): Promise<void> {
+    async create(battleEntity: BattleEntity): Promise<void> {
 
         void this.messageLogger.logIn(
             BATTLE_CREATE_PATH,
-            battleEntity,
-            trackId,
+            BattleProtoMapper.toProto(battleEntity),
         );
 
         const initedBattle = await this.battleCreateUseCase.execute(battleEntity);
@@ -106,31 +95,29 @@ export class BattleService {
         void this.messageLogger.logOut(
             BATTLE_CREATE_PATH,
             battleObject,
-            trackId,
         );
 
-        this.jobService.enqueue(this.topicBattleStarted, this.tracedBattle(trackId, battleObject));
-        this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
+        this.jobService.enqueue(this.topicBattleStarted, battleObject);
+        this.jobService.enqueue(this.topicBattleUpdated, battleObject);
 
-        const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+        const resp = engineProto.BattleResponse.create({battle: battleObject})
         // logger.log(resp);
 
         this.engineStreamContainer.broadcast(resp);
     }
 
-    async move(battleMove: BattleMove, trackId?: string): Promise<void> {
+    async move(battleMove: BattleMove): Promise<void> {
 
         void this.messageLogger.logIn(
             BATTLE_MOVE_PATH,
-            battleMove,
-            trackId,
+            BattleMoveProtoMapper.toProto(battleMove),
         );
 
         const battleEntity = await this.battleMoveUseCase.execute(battleMove);
 
         if (!battleEntity) {
 
-            this.jobService.enqueue(this.topicBattleTerminated, this.tracedBattleId(trackId, battleMove.battleId));
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleMove.battleId.value});
 
             return;
         }
@@ -143,15 +130,15 @@ export class BattleService {
 
         const battleObject = BattleProtoMapper.toProto(battleEntity);
 
-        this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
+        this.jobService.enqueue(this.topicBattleUpdated, battleObject);
 
-        const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+        const resp = engineProto.BattleResponse.create({battle: battleObject})
 
         this.engineStreamContainer.broadcast(resp);
 
         if (battleEntity.status.equals(BattleStatus.create(BattleStatusEnum.Finished))) {
 
-            this.jobService.enqueue(this.topicBattleTerminated, this.tracedBattleId(trackId, battleEntity.id));
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleEntity.id.value});
 
             this.timerService.stop(battleEntity.id.value);
         }
@@ -159,22 +146,20 @@ export class BattleService {
         void this.messageLogger.logOut(
             BATTLE_MOVE_PATH,
             battleObject,
-            trackId,
         );
     }
 
-    async start(battleStart: BattleStart, trackId?: string): Promise<void> {
+    async start(battleStart: BattleStart): Promise<void> {
         void this.messageLogger.logIn(
             BATTLE_START_PATH,
-            battleStart,
-            trackId,
+            BattleStartProtoMapper.toProto(battleStart),
         );
 
         const battleEntity = await this.battleStartUseCase.execute(battleStart);
 
         if (!battleEntity) {
 
-            this.jobService.enqueue(this.topicBattleTerminated, this.tracedBattleId(trackId, battleStart.battleId));
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleStart.battleId.value});
             return;
         }
 
@@ -190,25 +175,23 @@ export class BattleService {
 
         const battleObject = BattleProtoMapper.toProto(battleEntity);
 
-        this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
+        this.jobService.enqueue(this.topicBattleUpdated, battleObject);
 
-        const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+        const resp = engineProto.BattleResponse.create({battle: battleObject})
 
         this.engineStreamContainer.broadcast(resp);
 
         void this.messageLogger.logOut(
             BATTLE_START_PATH,
             battleObject,
-            trackId,
         );
     }
 
-    async leave(battleLeave: BattleLeave, trackId?: string): Promise<void> {
+    async leave(battleLeave: BattleLeave): Promise<void> {
 
         void this.messageLogger.logIn(
             BATTLE_LEAVE_PATH,
-            battleLeave,
-            trackId,
+            BattleLeaveProtoMapper.toProto(battleLeave),
         );
 
         const battleEntity = await this.battleLeaveUseCase.execute(battleLeave);
@@ -218,31 +201,23 @@ export class BattleService {
 
             const battleObject = BattleProtoMapper.toProto(battleEntity);
 
-            this.jobService.enqueue(this.topicBattleUpdated, this.tracedBattle(trackId, battleObject));
+            this.jobService.enqueue(this.topicBattleUpdated, battleObject);
 
-            const resp = this.withSpan(engineProto.BattleResponse.create({battle: battleObject, trackId}))
+            const resp = engineProto.BattleResponse.create({battle: battleObject})
 
             this.engineStreamContainer.broadcast(resp);
 
             void this.messageLogger.logOut(
                 BATTLE_LEAVE_PATH,
                 battleObject,
-                trackId,
             );
         } else {
-            this.jobService.enqueue(this.topicBattleTerminated, this.tracedBattleId(trackId, battleLeave.battleId));
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleLeave.battleId.value});
         }
 
         this.timerService.stop(battleLeave.battleId.value);
     }
 
-    private tracedBattle(trackId: string | undefined, battle: battleProto.BattleObject): battleProto.TracedBattle {
-        return battleProto.TracedBattle.create({trackId, battle});
-    }
-
-    private tracedBattleId(trackId: string | undefined, battleId: BattleId): battleProto.TracedBattleId {
-        return battleProto.TracedBattleId.create({trackId, battleId: battleId.value});
-    }
 
 }
 
