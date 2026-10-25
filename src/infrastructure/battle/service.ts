@@ -7,7 +7,11 @@ import BattleLeave from "../../domain/battle/value-objects/battle-leave.vo";
 import BattleEntity from "../../domain/battle/battle.entity";
 import EngineStreamContainer from "../grpc/streams/engine.stream.container";
 import * as engineProto from "../../contracts/proto/engine";
+import * as battleProto from "../../contracts/proto/battle";
 import BattleProtoMapper from "../grpc/mappers/battle.proto.mapper";
+import BattleMoveProtoMapper from "../grpc/mappers/battle-move.proto.mapper";
+import BattleStartProtoMapper from "../grpc/mappers/battle-start-proto.mapper";
+import BattleLeaveProtoMapper from "../grpc/mappers/battle-leave.proto.mapper";
 import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
 import BattleStatusEnum from "../../domain/battle/enums/battle-status.enum";
 import BattleStatus from "../../domain/battle/value-objects/battle-status.vo";
@@ -16,6 +20,14 @@ import BattleStart from "../../domain/battle/value-objects/battle-start.vo";
 import BattleTimeoutUseCase from "../../application/use-cases/engine/battle-timeout";
 import BattleStartUseCase from "../../application/use-cases/engine/battle-start";
 import logger from "@shared/logger";
+import {MessageLogger} from "@shared/persistent-logger";
+import {
+    BATTLE_CREATE_PATH,
+    BATTLE_LEAVE_PATH,
+    BATTLE_MOVE_PATH,
+    BATTLE_START_PATH,
+    BATTLE_TIMEOUT_PATH
+} from "../persistent-logger/stream-constant";
 
 export class BattleService {
     constructor(
@@ -27,6 +39,7 @@ export class BattleService {
         private readonly timerService: TimerServiceInterface<string, BattleId>,
         private readonly jobService: JobService,
         private readonly engineStreamContainer: EngineStreamContainer,
+        private readonly messageLogger: MessageLogger,
         private readonly topicBattleStarted: string,
         private readonly topicBattleUpdated: string,
         private readonly topicBattleTerminated: string,
@@ -51,15 +64,22 @@ export class BattleService {
                 logger.warn({err});
             }
         } else {
-            this.jobService.enqueue(this.topicBattleTerminated, battleId);
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleId.value});
         }
 
+        void this.messageLogger.logOut(
+            BATTLE_TIMEOUT_PATH,
+            {battleId: battleId.value},
+        );
         this.timerService.stop(battleId.value);
     }
 
     async create(battleEntity: BattleEntity): Promise<void> {
 
-        // logger.log(battleEntity);
+        void this.messageLogger.logIn(
+            BATTLE_CREATE_PATH,
+            BattleProtoMapper.toProto(battleEntity),
+        );
 
         const initedBattle = await this.battleCreateUseCase.execute(battleEntity);
 
@@ -70,6 +90,12 @@ export class BattleService {
         );
 
         const battleObject = BattleProtoMapper.toProto(initedBattle);
+
+
+        void this.messageLogger.logOut(
+            BATTLE_CREATE_PATH,
+            battleObject,
+        );
 
         this.jobService.enqueue(this.topicBattleStarted, battleObject);
         this.jobService.enqueue(this.topicBattleUpdated, battleObject);
@@ -82,11 +108,17 @@ export class BattleService {
 
     async move(battleMove: BattleMove): Promise<void> {
 
+        void this.messageLogger.logIn(
+            BATTLE_MOVE_PATH,
+            BattleMoveProtoMapper.toProto(battleMove),
+        );
+
         const battleEntity = await this.battleMoveUseCase.execute(battleMove);
 
         if (!battleEntity) {
 
-            this.jobService.enqueue(this.topicBattleTerminated, battleMove.battleId);
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleMove.battleId.value});
+
             return;
         }
 
@@ -106,18 +138,28 @@ export class BattleService {
 
         if (battleEntity.status.equals(BattleStatus.create(BattleStatusEnum.Finished))) {
 
-            this.jobService.enqueue(this.topicBattleTerminated, battleEntity.id);
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleEntity.id.value});
 
             this.timerService.stop(battleEntity.id.value);
         }
+
+        void this.messageLogger.logOut(
+            BATTLE_MOVE_PATH,
+            battleObject,
+        );
     }
 
     async start(battleStart: BattleStart): Promise<void> {
+        void this.messageLogger.logIn(
+            BATTLE_START_PATH,
+            BattleStartProtoMapper.toProto(battleStart),
+        );
+
         const battleEntity = await this.battleStartUseCase.execute(battleStart);
 
         if (!battleEntity) {
 
-            this.jobService.enqueue(this.topicBattleTerminated, battleStart.battleId);
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleStart.battleId.value});
             return;
         }
 
@@ -138,10 +180,19 @@ export class BattleService {
         const resp = engineProto.BattleResponse.create({battle: battleObject})
 
         this.engineStreamContainer.broadcast(resp);
+
+        void this.messageLogger.logOut(
+            BATTLE_START_PATH,
+            battleObject,
+        );
     }
 
     async leave(battleLeave: BattleLeave): Promise<void> {
-        // logger.log(battleLeave);
+
+        void this.messageLogger.logIn(
+            BATTLE_LEAVE_PATH,
+            BattleLeaveProtoMapper.toProto(battleLeave),
+        );
 
         const battleEntity = await this.battleLeaveUseCase.execute(battleLeave);
         logger.log(battleEntity);
@@ -155,12 +206,18 @@ export class BattleService {
             const resp = engineProto.BattleResponse.create({battle: battleObject})
 
             this.engineStreamContainer.broadcast(resp);
+
+            void this.messageLogger.logOut(
+                BATTLE_LEAVE_PATH,
+                battleObject,
+            );
         } else {
-            this.jobService.enqueue(this.topicBattleTerminated, battleLeave.battleId);
+            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleLeave.battleId.value});
         }
 
         this.timerService.stop(battleLeave.battleId.value);
     }
+
 
 }
 

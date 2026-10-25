@@ -43,11 +43,13 @@
     "@shared/pg-boss-manager": "workspace:*",
     "@shared/logger": "workspace:*",
     "@shared/errors": "workspace:*",
+    "@shared/persistent-logger": "workspace:*",
     "ioredis": "^5.10.1",
     "@prisma/client": "^6.19.3",
     "pg-boss": "^12.15.0",
     "kafkajs": "^2.2.4",
-    "jsonwebtoken": "^9.0.3"
+    "jsonwebtoken": "^9.0.3",
+    "@shared/otel": "workspace:*"
   },
   "prisma": {
     "schema": "./src/infrastructure/db/prisma/schema.prisma"
