@@ -14,12 +14,12 @@ COPY package.json ./
 COPY pnpm-workspace.yaml ./
 COPY tsconfig.base.json ./
 
-COPY services/engine/package*.json ./services/engine/
-COPY services/engine/jest.config.js ./services/engine/
-COPY services/engine/jest.setup.ts ./services/engine/
-COPY services/engine/tsconfig.json ./services/engine/
-COPY services/engine/jest.setup.ts ./services/engine/
-COPY services/engine/src ./services/engine/src/
+COPY services/server/engine/package*.json ./services/server/engine/
+COPY services/server/engine/jest.config.js ./services/server/engine/
+COPY services/server/engine/jest.setup.ts ./services/server/engine/
+COPY services/server/engine/tsconfig.json ./services/server/engine/
+COPY services/server/engine/jest.setup.ts ./services/server/engine/
+COPY services/server/engine/src ./services/server/engine/src/
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -38,7 +38,7 @@ FROM base AS deps
 RUN pnpm fetch
 RUN pnpm install --offline --frozen-lockfile --ignore-scripts
 
-RUN mkdir -p ./services/engine/src/contracts/proto
+RUN mkdir -p ./services/server/engine/src/contracts/proto
 RUN pnpm --filter engine proto:generate
 
 RUN pnpm --filter @shared/logger build
@@ -58,7 +58,7 @@ RUN pnpm --filter engine prisma:generate
 # ---------- DEV ----------
 FROM deps AS dev
 
-COPY services/engine/tsconfig.test.json ./services/engine/
+COPY services/server/engine/tsconfig.test.json ./services/server/engine/
 
 ENV NODE_ENV=development
 
@@ -128,6 +128,6 @@ RUN printf "%s\n" "$VERSION" > VERSION
 
 LABEL org.opencontainers.image.version="$VERSION"
 
-WORKDIR /usr/src/app/services/engine
+WORKDIR /usr/src/app/services/server/engine
 
 CMD ["pnpm", "--filter", "engine", "migrate:deploy"]
