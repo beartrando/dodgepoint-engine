@@ -1,92 +1,153 @@
 import BattleEntity from "./battle.entity";
 import BattleMove from "./value-objects/battle-move.vo";
 import BattleLeave from "./value-objects/battle-leave.vo";
+import BattleDisconnect from "./value-objects/battle-disconnect.vo";
+import BattleEvent from "./events/battle-event";
+import BattleEventTypeEnum from "./enums/battle-event-type.enum";
 
+import BattleInitOperation from "./operations/battle-init.operation";
+import BattleJoinOperation from "./operations/battle-join.operation";
 import BattleMoveOperation from "./operations/battle-move.operation";
 import BattleLeaveOperation from "./operations/battle-leave.operation";
+import BattleDisconnectOperation from "./operations/battle-disconnect.operation";
+import BattleTickOperation from "./operations/battle-tick.operation";
 
-import BattleCellRule from "./rules/battle-cell.rule";
-import BattleDrawRule from "./rules/battle-draw.rule";
-import BattleTurnRule from "./rules/battle-turn.rule";
-import BattleWinRule from "./rules/battle-win.rule";
-import BattleCreateOperation from "./operations/battle-init.operation";
-import BattleStatusReadyRule from "./rules/battle-status-ready.rule";
 import BattleStatusMatchedRule from "./rules/battle-status-matched.rule";
-import logger from "@shared/logger";
-import ProfileId from "../profile/value-objects/profile-id.vo";
-import BattleStart from "./value-objects/battle-start.vo";
-import BattleStartApprovedRule from "./rules/battle-start-approved.rule";
-import BattleStartOperation from "./operations/battle-start.operation";
 import BattleStatusStartedRule from "./rules/battle-status-started.rule";
-import BattleStatusEnum from "./enums/battle-status.enum";
-import BattleStatus from "./value-objects/battle-status.vo";
+import ParticipantActiveRule from "./rules/participant-active.rule";
+import ProjectileHitRule from "./rules/projectile-hit.rule";
+import PickupTouchRule from "./rules/pickup-touch.rule";
+import ProjectileOutOfMapRule from "./rules/projectile-out-of-map.rule";
+import BattleFinishRule from "./rules/battle-finish.rule";
 
-const cellRule = new BattleCellRule();
-const turnRule = new BattleTurnRule();
-const winRule = new BattleWinRule();
-const drawRule = new BattleDrawRule();
-const battleStatusReadyRule = new BattleStatusReadyRule();
-const battleStatusMatchedRule = new BattleStatusMatchedRule();
-const battleStatusStartedRule = new BattleStatusStartedRule();
-const battleApprovedRule = new BattleStartApprovedRule();
+import SpawnPointResolver from "./services/spawn-point-resolver";
+import TargetSelector from "./services/target-selector";
+import TrajectoryFactory from "./services/trajectory-factory";
+import ShootingService from "./services/shooting.service";
+import CollisionResolver from "./services/collision-resolver";
+import PickupSpawner from "./services/pickup-spawner";
+import ParticipantFactory from "./services/participant-factory";
+import ProfileId from "../profile/value-objects/profile-id.vo";
+import {mathRandomSource} from "./services/random-source";
 
-const moveOperation = new BattleMoveOperation(
-    battleStatusStartedRule,
-    cellRule,
-    turnRule,
-    winRule,
-    drawRule,
-);
+import domainBattleConfig, {DomainBattleConfig} from "./config/config";
 
-const leaveOperation = new BattleLeaveOperation(
-    turnRule,
-);
+/** Набор операций домена битвы, собранный по конфигу. */
+export type BattleOperations = {
+    init: BattleInitOperation;
+    join: BattleJoinOperation;
+    move: BattleMoveOperation;
+    leave: BattleLeaveOperation;
+    disconnect: BattleDisconnectOperation;
+    tick: BattleTickOperation;
+};
 
-const startOperation = new BattleStartOperation(
-    battleStatusReadyRule,
-    battleApprovedRule,
-);
+export const buildBattleOperations = (
+    config: DomainBattleConfig,
+    spawnPointResolver: SpawnPointResolver = new SpawnPointResolver(mathRandomSource),
+): BattleOperations => {
+    const statusStartedRule = new BattleStatusStartedRule();
+    const finishRule = new BattleFinishRule();
+    const targetSelector = new TargetSelector();
+    const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup);
+    const participantFactory = new ParticipantFactory(spawnPointResolver, config);
 
-const createOperation = new BattleCreateOperation(
-    battleStatusMatchedRule,
-);
+    return {
+        init: new BattleInitOperation(
+            new BattleStatusMatchedRule(),
+            participantFactory,
+            targetSelector,
+            pickupSpawner,
+            config,
+        ),
+        join: new BattleJoinOperation(
+            statusStartedRule,
+            participantFactory,
+            targetSelector,
+            config.participant.spawnInvulnerability,
+        ),
+        move: new BattleMoveOperation(
+            statusStartedRule,
+            new ParticipantActiveRule(),
+            config.intentDuration,
+        ),
+        leave: new BattleLeaveOperation(
+            targetSelector,
+            finishRule,
+        ),
+        disconnect: new BattleDisconnectOperation(),
+        tick: new BattleTickOperation(
+            statusStartedRule,
+            new ProjectileOutOfMapRule(),
+            finishRule,
+            targetSelector,
+            new ShootingService(new TrajectoryFactory()),
+            new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule()),
+            pickupSpawner,
+            {
+                maxSpeed: config.participant.maxSpeed,
+                invulnerability: config.participant.invulnerability,
+            },
+        ),
+    };
+};
 
+const defaultOperations = buildBattleOperations(domainBattleConfig);
+
+/**
+ * Фасад домена битвы: единственная точка изменения агрегата.
+ * Время (now) передаётся снаружи — домен сам часы не читает.
+ */
 export class BattleDomain {
-    private constructor(private readonly _entity: BattleEntity) {
+    private constructor(
+        private readonly _entity: BattleEntity,
+        private readonly operations: BattleOperations,
+    ) {
     }
 
     get entity(): BattleEntity {
         return this._entity;
     }
 
-    static of(entity: BattleEntity): BattleDomain {
-        return new BattleDomain(entity);
+    static of(entity: BattleEntity, operations: BattleOperations = defaultOperations): BattleDomain {
+        return new BattleDomain(entity, operations);
     }
 
-    move(move: BattleMove): BattleEntity {
-        return moveOperation.execute(this.entity, move);
+    /** Создать мир и сразу запустить битву. */
+    init(now: Date): BattleEvent[] {
+        return this.operations.init.execute(this.entity, now);
     }
 
-    init(): BattleEntity {
-        return createOperation.execute(this.entity);
+    /** Добавить участника в идущую битву. */
+    join(profileId: ProfileId, now: Date): BattleEvent[] {
+        return this.operations.join.execute(this.entity, profileId, now);
     }
 
-    leave(leave: BattleLeave): BattleEntity {
-        logger.log(leave);
-        return leaveOperation.execute(this.entity, leave);
+    /** Принять управляющий пакет. false — пакет отклонён. */
+    move(move: BattleMove, now: Date): boolean {
+        return this.operations.move.execute(this.entity, move, now);
     }
 
-    turn(): ProfileId {
-        return turnRule.calculate(this.entity);
+    leave(leave: BattleLeave, now: Date): BattleEvent[] {
+        return this.operations.leave.execute(this.entity, leave, now);
     }
 
-    start(start: BattleStart): BattleEntity {
-        return startOperation.execute(this.entity, start);
+    disconnect(disconnect: BattleDisconnect): BattleEntity {
+        return this.operations.disconnect.execute(this.entity, disconnect);
     }
 
-    cancel(): BattleEntity {
-        this.entity.status = BattleStatus.create(BattleStatusEnum.Cancelled);
-        return this.entity;
+    tick(now: Date, dt: number): BattleEvent[] {
+        return this.operations.tick.execute(this.entity, now, dt);
+    }
+
+    cancel(now: Date): BattleEvent[] {
+        if (this.entity.isTerminal()) {
+            return [];
+        }
+
+        this.entity.cancel(now);
+
+        return [{type: BattleEventTypeEnum.BattleCancelled}];
     }
 }
 

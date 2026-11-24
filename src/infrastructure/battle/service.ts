@@ -1,224 +1,192 @@
-import {TimerServiceInterface} from "@shared/timer";
-import JobService from "../job/service";
-import BattleLeaveUseCase from "../../application/use-cases/engine/battle-leave";
-import BattleMoveUseCase from "../../application/use-cases/engine/battle-move";
-import BattleCreateUseCase from "../../application/use-cases/engine/battle-init";
-import BattleLeave from "../../domain/battle/value-objects/battle-leave.vo";
-import BattleEntity from "../../domain/battle/battle.entity";
-import EngineStreamContainer from "../grpc/streams/engine.stream.container";
-import * as engineProto from "../../contracts/proto/engine";
-import * as battleProto from "../../contracts/proto/battle";
-import BattleProtoMapper from "../grpc/mappers/battle.proto.mapper";
-import BattleMoveProtoMapper from "../grpc/mappers/battle-move.proto.mapper";
-import BattleStartProtoMapper from "../grpc/mappers/battle-start-proto.mapper";
-import BattleLeaveProtoMapper from "../grpc/mappers/battle-leave.proto.mapper";
-import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
-import BattleStatusEnum from "../../domain/battle/enums/battle-status.enum";
-import BattleStatus from "../../domain/battle/value-objects/battle-status.vo";
-import BattleId from "../../domain/battle/value-objects/battle-id.vo";
-import BattleStart from "../../domain/battle/value-objects/battle-start.vo";
-import BattleTimeoutUseCase from "../../application/use-cases/engine/battle-timeout";
-import BattleStartUseCase from "../../application/use-cases/engine/battle-start";
 import logger from "@shared/logger";
 import {MessageLogger} from "@shared/persistent-logger";
+import JobService from "../job/service";
+import EngineStreamContainer from "../grpc/streams/engine.stream.container";
+import * as engineProto from "../../contracts/proto/engine";
+import BattleProtoMapper from "../grpc/mappers/battle.proto.mapper";
+import BattleLeaveProtoMapper from "../grpc/mappers/battle-leave.proto.mapper";
+import BattleDisconnectProtoMapper from "../grpc/mappers/battle-disconnect.proto.mapper";
+
+import BattleCreateUseCase from "../../application/use-cases/engine/battle-init";
+import BattleJoinUseCase from "../../application/use-cases/engine/battle-join";
+import BattleMoveUseCase from "../../application/use-cases/engine/battle-move";
+import BattleLeaveUseCase from "../../application/use-cases/engine/battle-leave";
+import BattleDisconnectUseCase from "../../application/use-cases/engine/battle-disconnect";
+import BattleTickUseCase from "../../application/use-cases/engine/battle-tick";
+import BattleResult from "../../application/use-cases/engine/battle-result";
+
+import BattleEntity from "../../domain/battle/battle.entity";
+import BattleId from "../../domain/battle/value-objects/battle-id.vo";
+import ProfileId from "../../domain/profile/value-objects/profile-id.vo";
+import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
+import BattleLeave from "../../domain/battle/value-objects/battle-leave.vo";
+import BattleDisconnect from "../../domain/battle/value-objects/battle-disconnect.vo";
+import BattleEventTypeEnum from "../../domain/battle/enums/battle-event-type.enum";
 import {
     BATTLE_CREATE_PATH,
+    BATTLE_DISCONNECT_PATH,
+    BATTLE_JOIN_PATH,
     BATTLE_LEAVE_PATH,
-    BATTLE_MOVE_PATH,
-    BATTLE_START_PATH,
-    BATTLE_TIMEOUT_PATH
 } from "../persistent-logger/stream-constant";
 
+/** События, при которых битва публикуется в engine.battle_updated. */
+const LIFECYCLE_EVENTS = new Set<BattleEventTypeEnum>([
+    BattleEventTypeEnum.BattleStarted,
+    BattleEventTypeEnum.BattleFinished,
+    BattleEventTypeEnum.BattleCancelled,
+    BattleEventTypeEnum.ParticipantJoined,
+    BattleEventTypeEnum.ParticipantEliminated,
+    BattleEventTypeEnum.ParticipantLeft,
+]);
+
+type PublishOptions = {
+    /** Публиковать в engine.battle_updated. */
+    updated: boolean;
+    /** Писать исходящее сообщение в persistent-logger. */
+    log: boolean;
+};
+
+/**
+ * Связка use-cases engine с транспортом: рассылка состояния в BattleChannel,
+ * публикации в Kafka (через pg-boss), persistent-logger.
+ *
+ * Политика публикаций:
+ *  - состояние арены рассылается в BattleChannel на каждом шаге симуляции;
+ *  - engine.battle_updated — на события жизненного цикла и раз в updatedHeartbeat
+ *    секунд для идущей битвы (чтобы сервис battle не счёл её зависшей);
+ *  - engine.battle_terminated — при завершении или отмене битвы.
+ * Выход и выбывание участника публикуются в engine.battle_updated — по ним
+ * matchmaking видит освободившееся место и добирает игрока.
+ */
 export class BattleService {
     constructor(
-        private readonly battleTimeoutUseCase: BattleTimeoutUseCase,
         private readonly battleCreateUseCase: BattleCreateUseCase,
+        private readonly battleJoinUseCase: BattleJoinUseCase,
         private readonly battleMoveUseCase: BattleMoveUseCase,
-        private readonly battleStartUseCase: BattleStartUseCase,
         private readonly battleLeaveUseCase: BattleLeaveUseCase,
-        private readonly timerService: TimerServiceInterface<string, BattleId>,
+        private readonly battleDisconnectUseCase: BattleDisconnectUseCase,
+        private readonly battleTickUseCase: BattleTickUseCase,
         private readonly jobService: JobService,
         private readonly engineStreamContainer: EngineStreamContainer,
         private readonly messageLogger: MessageLogger,
         private readonly topicBattleStarted: string,
         private readonly topicBattleUpdated: string,
         private readonly topicBattleTerminated: string,
-        private readonly battleTurnTimeLimit: number,
-        private readonly battleStartTimeLimit: number,
+        private readonly updatedHeartbeat: number,
     ) {
     }
 
-    async timeout(battleId: BattleId): Promise<void> {
-        const battleEntity = await this.battleTimeoutUseCase.execute(battleId);
-        if (battleEntity) {
-            const battleObject = BattleProtoMapper.toProto(battleEntity);
+    /** Когда битва последний раз публиковалась в engine.battle_updated, мс. */
+    private readonly lastUpdatedAt = new Map<string, number>();
 
-            this.jobService.enqueue(this.topicBattleUpdated, battleObject);
+    async create(battle: BattleEntity): Promise<void> {
+        const now = new Date();
 
-            const resp = engineProto.BattleResponse.create({battle: battleObject})
-            // logger.log(resp);
+        void this.messageLogger.logIn(BATTLE_CREATE_PATH, BattleProtoMapper.toProto(battle, now));
 
-            try {
-                this.engineStreamContainer.broadcast(resp);
-            } catch (err) {
-                logger.warn({err});
-            }
-        } else {
-            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleId.value});
+        const result = await this.battleCreateUseCase.execute(battle, now);
+
+        if (!result.events.length) {
+            return;
         }
 
-        void this.messageLogger.logOut(
-            BATTLE_TIMEOUT_PATH,
-            {battleId: battleId.value},
-        );
-        this.timerService.stop(battleId.value);
-    }
+        const battleObject = BattleProtoMapper.toProto(result.battle, now);
 
-    async create(battleEntity: BattleEntity): Promise<void> {
-
-        void this.messageLogger.logIn(
-            BATTLE_CREATE_PATH,
-            BattleProtoMapper.toProto(battleEntity),
-        );
-
-        const initedBattle = await this.battleCreateUseCase.execute(battleEntity);
-
-        this.timerService.restart(
-            initedBattle.id.value,
-            initedBattle.id,
-            this.battleStartTimeLimit
-        );
-
-        const battleObject = BattleProtoMapper.toProto(initedBattle);
-
-
-        void this.messageLogger.logOut(
-            BATTLE_CREATE_PATH,
-            battleObject,
-        );
+        void this.messageLogger.logOut(BATTLE_CREATE_PATH, battleObject);
 
         this.jobService.enqueue(this.topicBattleStarted, battleObject);
-        this.jobService.enqueue(this.topicBattleUpdated, battleObject);
-
-        const resp = engineProto.BattleResponse.create({battle: battleObject})
-        // logger.log(resp);
-
-        this.engineStreamContainer.broadcast(resp);
+        this.publish(result, {updated: true, log: false});
     }
 
+    /** Добор участника в идущую битву. Возвращает состояние битвы для ответа Join. */
+    async join(battleId: BattleId, profileId: ProfileId): Promise<engineProto.BattleResponse["battle"]> {
+        void this.messageLogger.logIn(BATTLE_JOIN_PATH, {battleId: battleId.value, profileId: profileId.value});
+
+        const result = await this.battleJoinUseCase.execute(battleId, profileId, new Date());
+
+        const battleObject = this.publish(result, {updated: result.events.length > 0, log: true});
+
+        void this.messageLogger.logOut(BATTLE_JOIN_PATH, battleObject);
+
+        return battleObject;
+    }
+
+    /**
+     * Управляющий пакет. Отклонённые пакеты и пакеты для неизвестных битв
+     * молча игнорируются: они идут непрерывно, логировать каждый нельзя.
+     */
     async move(battleMove: BattleMove): Promise<void> {
-
-        void this.messageLogger.logIn(
-            BATTLE_MOVE_PATH,
-            BattleMoveProtoMapper.toProto(battleMove),
-        );
-
-        const battleEntity = await this.battleMoveUseCase.execute(battleMove);
-
-        if (!battleEntity) {
-
-            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleMove.battleId.value});
-
-            return;
-        }
-
-        this.timerService.restart(
-            battleEntity.id.value,
-            battleEntity.id,
-            this.battleTurnTimeLimit
-        );
-
-        const battleObject = BattleProtoMapper.toProto(battleEntity);
-
-        this.jobService.enqueue(this.topicBattleUpdated, battleObject);
-
-        const resp = engineProto.BattleResponse.create({battle: battleObject})
-
-        this.engineStreamContainer.broadcast(resp);
-
-        if (battleEntity.status.equals(BattleStatus.create(BattleStatusEnum.Finished))) {
-
-            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleEntity.id.value});
-
-            this.timerService.stop(battleEntity.id.value);
-        }
-
-        void this.messageLogger.logOut(
-            BATTLE_MOVE_PATH,
-            battleObject,
-        );
-    }
-
-    async start(battleStart: BattleStart): Promise<void> {
-        void this.messageLogger.logIn(
-            BATTLE_START_PATH,
-            BattleStartProtoMapper.toProto(battleStart),
-        );
-
-        const battleEntity = await this.battleStartUseCase.execute(battleStart);
-
-        if (!battleEntity) {
-
-            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleStart.battleId.value});
-            return;
-        }
-
-        if (!battleEntity.status.equals(BattleStatus.create(BattleStatusEnum.Started))) {
-            return;
-        }
-
-        this.timerService.restart(
-            battleEntity.id.value,
-            battleEntity.id,
-            this.battleTurnTimeLimit,
-        );
-
-        const battleObject = BattleProtoMapper.toProto(battleEntity);
-
-        this.jobService.enqueue(this.topicBattleUpdated, battleObject);
-
-        const resp = engineProto.BattleResponse.create({battle: battleObject})
-
-        this.engineStreamContainer.broadcast(resp);
-
-        void this.messageLogger.logOut(
-            BATTLE_START_PATH,
-            battleObject,
-        );
+        await this.battleMoveUseCase.execute(battleMove, new Date());
     }
 
     async leave(battleLeave: BattleLeave): Promise<void> {
+        void this.messageLogger.logIn(BATTLE_LEAVE_PATH, BattleLeaveProtoMapper.toProto(battleLeave));
 
-        void this.messageLogger.logIn(
-            BATTLE_LEAVE_PATH,
-            BattleLeaveProtoMapper.toProto(battleLeave),
-        );
+        const result = await this.battleLeaveUseCase.execute(battleLeave, new Date());
 
-        const battleEntity = await this.battleLeaveUseCase.execute(battleLeave);
-        logger.log(battleEntity);
-
-        if (battleEntity) {
-
-            const battleObject = BattleProtoMapper.toProto(battleEntity);
-
-            this.jobService.enqueue(this.topicBattleUpdated, battleObject);
-
-            const resp = engineProto.BattleResponse.create({battle: battleObject})
-
-            this.engineStreamContainer.broadcast(resp);
-
-            void this.messageLogger.logOut(
-                BATTLE_LEAVE_PATH,
-                battleObject,
-            );
-        } else {
-            this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleLeave.battleId.value});
+        if (!result) {
+            this.terminated(battleLeave.battleId);
+            return;
         }
 
-        this.timerService.stop(battleLeave.battleId.value);
+        const battleObject = this.publish(result, {updated: true, log: true});
+
+        void this.messageLogger.logOut(BATTLE_LEAVE_PATH, battleObject);
     }
 
+    async disconnect(battleDisconnect: BattleDisconnect): Promise<void> {
+        void this.messageLogger.logIn(BATTLE_DISCONNECT_PATH, BattleDisconnectProtoMapper.toProto(battleDisconnect));
 
+        await this.battleDisconnectUseCase.execute(battleDisconnect);
+    }
+
+    /** Шаг симуляции всех идущих битв. Вызывается BattleTicker. */
+    async tick(now: Date, dt: number): Promise<void> {
+        const results = await this.battleTickUseCase.execute(now, dt);
+
+        for (const result of results) {
+            const lastUpdatedAt = this.lastUpdatedAt.get(result.battle.id.value) ?? 0;
+            const heartbeatDue = now.getTime() - lastUpdatedAt >= this.updatedHeartbeat * 1000;
+
+            this.publish(result, {
+                updated: heartbeatDue || result.events.some(event => LIFECYCLE_EVENTS.has(event.type)),
+                log: false,
+            });
+        }
+    }
+
+    private publish(result: BattleResult, options: PublishOptions): engineProto.BattleResponse["battle"] {
+        const battleObject = BattleProtoMapper.toProto(result.battle);
+
+        if (options.updated) {
+            this.jobService.enqueue(this.topicBattleUpdated, battleObject);
+            this.lastUpdatedAt.set(result.battle.id.value, Date.now());
+        }
+
+        this.broadcast(battleObject, options.log);
+
+        if (result.battle.isTerminal()) {
+            this.lastUpdatedAt.delete(result.battle.id.value);
+            this.terminated(result.battle.id);
+        }
+
+        return battleObject;
+    }
+
+    private broadcast(battleObject: engineProto.BattleResponse["battle"], log: boolean): void {
+        try {
+            this.engineStreamContainer.broadcast(
+                engineProto.BattleResponse.create({battle: battleObject}),
+                {log},
+            );
+        } catch (err) {
+            logger.warn({err}, "battle broadcast failed");
+        }
+    }
+
+    private terminated(battleId: BattleId): void {
+        this.jobService.enqueue(this.topicBattleTerminated, {battleId: battleId.value});
+    }
 }
 
 export default BattleService;

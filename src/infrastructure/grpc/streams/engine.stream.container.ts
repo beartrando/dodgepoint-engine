@@ -24,12 +24,16 @@ export class EngineStreamContainer {
         this.streams.delete(stream);
     }
 
-    broadcast(resp: engineProto.BattleResponse): void {
+    /**
+     * Разослать ответ во все подключённые stream'ы.
+     * log: false — не писать в persistent-logger (снимки шагов симуляции идут слишком часто).
+     */
+    broadcast(resp: engineProto.BattleResponse, options: { log?: boolean } = {}): void {
         if (!this.size) {
             throw new Error("Engine stream is not connected");
         }
 
-        if (resp.battle) {
+        if (resp.battle && options.log !== false) {
             void this.messageLogger?.logOut(
                 BATTLE_CHANNEL_PATH,
                 resp.battle,

@@ -1,30 +1,51 @@
 import BattleEntity from "../battle.entity";
-import BattleBoard from "../value-objects/battle-board.vo";
 import BattleStatusMatchedRule from "../rules/battle-status-matched.rule";
-import BattleStatusEnum from "../enums/battle-status.enum";
-import BattleStatus from "../value-objects/battle-status.vo";
+import BattleMap from "../value-objects/battle-map.vo";
+import BattleEvent from "../events/battle-event";
+import BattleEventTypeEnum from "../enums/battle-event-type.enum";
+import ParticipantFactory from "../services/participant-factory";
+import TargetSelector from "../services/target-selector";
+import PickupSpawner from "../services/pickup-spawner";
+import {DomainBattleConfig} from "../config/config";
 
+/**
+ * Создание мира битвы из MATCHED и немедленный старт: matchmaking присылает
+ * битву, когда в ней набралось достаточно участников, подтверждение не требуется.
+ * Участники получают оружие и жизни и расставляются на карте, назначаются
+ * начальные цели, планируется появление бонусов.
+ */
 export class BattleInitOperation {
     constructor(
         private readonly statusMatchedRule: BattleStatusMatchedRule,
+        private readonly participantFactory: ParticipantFactory,
+        private readonly targetSelector: TargetSelector,
+        private readonly pickupSpawner: PickupSpawner,
+        private readonly config: DomainBattleConfig,
     ) {
     }
 
-    execute(
-        entity: BattleEntity,
-    ): BattleEntity {
-
+    execute(entity: BattleEntity, now: Date): BattleEvent[] {
         if (!this.statusMatchedRule.calculate(entity)) {
-            throw new Error("Cannot init battle: battle is not matched status");
+            throw new Error("Cannot init battle: battle is not in MATCHED status");
         }
 
-        // logger.log('New engine started', engine)
-        entity.board = BattleBoard.empty();
-        entity.status = new BattleStatus(BattleStatusEnum.Ready);
+        entity.map = BattleMap.create(this.config.arena.width, this.config.arena.height);
+        entity.participants = [];
+        entity.projectiles = [];
+        entity.pickups = [];
         entity.winnerId = null;
+        entity.createdAt = now;
+        entity.finishedAt = null;
 
-        return entity;
+        for (const profileId of entity.playerIds.value) {
+            entity.addParticipant(this.participantFactory.create(entity, profileId));
+        }
 
+        entity.start();
+        this.targetSelector.ensureTargets(entity);
+        this.pickupSpawner.schedule(entity, now);
+
+        return [{type: BattleEventTypeEnum.BattleStarted}];
     }
 }
 

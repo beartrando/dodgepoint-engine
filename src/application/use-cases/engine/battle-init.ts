@@ -3,33 +3,32 @@ import BattleDomain from "../../../domain/battle/battle.domain";
 import CachedIdStateStoreInterface
     from "../../../infrastructure/state-store/interfaces/cached-id-state-store.interface";
 import logger from "@shared/logger";
+import BattleResult from "./battle-result";
 
+/**
+ * Создание и немедленный старт битвы по результату matchmaking.
+ * Повторное создание возвращает существующую битву без событий.
+ */
 export class BattleCreateUseCase {
     constructor(
         private readonly battleStateStore: CachedIdStateStoreInterface<BattleEntity>,
     ) {
     }
 
-    async execute(battle: BattleEntity): Promise<BattleEntity> {
+    async execute(battle: BattleEntity, now: Date): Promise<BattleResult> {
+        const existing = await this.battleStateStore.get(battle.id);
 
-
-        const battleEntity = await this.battleStateStore.get(battle.id);
-
-        if (battleEntity) {
-            logger.log(battleEntity);
-            return battleEntity;
+        if (existing) {
+            logger.warn(`battle ${battle.id.value} already exists`);
+            return {battle: existing, events: []};
         }
 
-        const battleDomain = BattleDomain.of(battle);
+        const events = BattleDomain.of(battle).init(now);
 
-        const resultBattle = battleDomain.init();
+        await this.battleStateStore.set(battle);
 
-        await this.battleStateStore.set(resultBattle);
-
-        logger.log(resultBattle);
-        return resultBattle;
+        return {battle, events};
     }
 }
-
 
 export default BattleCreateUseCase;

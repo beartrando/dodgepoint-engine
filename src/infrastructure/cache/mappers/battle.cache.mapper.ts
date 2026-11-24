@@ -1,44 +1,221 @@
 import BattleEntity from "../../../domain/battle/battle.entity";
-
-import BoardMapper from "./battle/board.cache.mapper";
 import StatusMapper from "./battle/status.cache.mapper";
 import BattlePlayerIds from "../../../domain/battle/value-objects/battle-player-ids.vo";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
+import BattleMap from "../../../domain/battle/value-objects/battle-map.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
+import Vec2 from "../../../domain/common/value-objects/vec2.vo";
+import ParticipantEntity from "../../../domain/battle/entities/participant.entity";
+import ProjectileEntity from "../../../domain/battle/entities/projectile.entity";
+import PickupEntity from "../../../domain/battle/entities/pickup.entity";
+import ParticipantStateEnum from "../../../domain/battle/enums/participant-state.enum";
+import WeaponKindEnum from "../../../domain/battle/enums/weapon-kind.enum";
+import PickupKindEnum from "../../../domain/battle/enums/pickup-kind.enum";
+import TargetSwitchEnum from "../../../domain/battle/enums/target-switch.enum";
+import Radius from "../../../domain/battle/value-objects/radius.vo";
+import Lives from "../../../domain/battle/value-objects/lives.vo";
+import Weapon from "../../../domain/battle/value-objects/weapon.vo";
+import AimVector from "../../../domain/battle/value-objects/aim-vector.vo";
+import MoveVector from "../../../domain/battle/value-objects/move-vector.vo";
+import Intent from "../../../domain/battle/value-objects/intent.vo";
+import Trajectory from "../../../domain/battle/value-objects/trajectory.vo";
+import ProjectileId from "../../../domain/battle/value-objects/projectile-id.vo";
+import PickupId from "../../../domain/battle/value-objects/pickup-id.vo";
+import domainBattleConfig from "../../../domain/battle/config/config";
+
+type Vec2Cache = { x: number; y: number };
+
+type IntentCache = {
+    move: Vec2Cache;
+    aim: Vec2Cache;
+    switchTarget: string;
+    fire: boolean;
+    receivedAt: string;
+    expiresAt: string;
+};
+
+type ParticipantCache = {
+    id: string;
+    state: string;
+    connected: boolean;
+    position: Vec2Cache;
+    velocity: Vec2Cache;
+    radius: number;
+    lives: number;
+    invulnerableUntil: string | null;
+    weapon: string;
+    targetId: string | null;
+    aim: Vec2Cache;
+    autoFireReadyAt: string;
+    fireReadyAt: string;
+    intent: IntentCache | null;
+};
+
+type ProjectileCache = {
+    id: string;
+    ownerId: string;
+    weaponKind: string;
+    trajectory: { start: Vec2Cache; control: Vec2Cache; end: Vec2Cache };
+    speed: number;
+    acceleration: number;
+    radius: number;
+    spawnedAt: string;
+    lifetime: number;
+    travelled: number;
+    previousTravelled: number;
+};
+
+type PickupCache = {
+    id: string;
+    kind: string;
+    position: Vec2Cache;
+    radius: number;
+};
 
 export interface BattleCacheObject {
     id: string;
     playerIds: string[];
-    board: string[];
     status: string;
+    map: { width: number; height: number };
+    participants: ParticipantCache[];
+    projectiles: ProjectileCache[];
+    pickups: PickupCache[];
     winnerId: string | null;
-    lastMoveAt: Date | null;
+    createdAt: string;
+    finishedAt: string | null;
+    sequence: number;
+    nextPickupAt: string | null;
 }
 
+const vec = (v: Vec2): Vec2Cache => ({x: v.x, y: v.y});
+const toVec = (v: Vec2Cache): Vec2 => new Vec2(v.x, v.y);
+const date = (value: string | null): Date | null => (value ? new Date(value) : null);
+
+/** Полная сериализация агрегата Battle для Redis. */
 export class BattleCacheMapper {
 
     static toPersistence(battle: BattleEntity): BattleCacheObject {
         return {
             id: battle.id.value,
-            playerIds: battle.playerIds.value.map((id: ProfileId) => id.value),
-            board: BoardMapper.toPersistence(battle.board),
+            playerIds: battle.playerIds.value.map(id => id.value),
             status: StatusMapper.toPersistence(battle.status),
+            map: {width: battle.map.width, height: battle.map.height},
+            participants: battle.participants.map(p => ({
+                id: p.id.value,
+                state: p.state,
+                connected: p.connected,
+                position: vec(p.position),
+                velocity: vec(p.velocity),
+                radius: p.radius.value,
+                lives: p.lives.value,
+                invulnerableUntil: p.invulnerableUntil?.toISOString() ?? null,
+                weapon: p.weapon.kind,
+                targetId: p.targetId?.value ?? null,
+                aim: {x: p.aim.x, y: p.aim.y},
+                autoFireReadyAt: p.autoFireReadyAt.toISOString(),
+                fireReadyAt: p.fireReadyAt.toISOString(),
+                intent: p.intent
+                    ? {
+                        move: vec(p.intent.move.value),
+                        aim: {x: p.intent.aim.x, y: p.intent.aim.y},
+                        switchTarget: p.intent.switchTarget,
+                        fire: p.intent.fire,
+                        receivedAt: p.intent.receivedAt.toISOString(),
+                        expiresAt: p.intent.expiresAt.toISOString(),
+                    }
+                    : null,
+            })),
+            projectiles: battle.projectiles.map(p => ({
+                id: p.id.value,
+                ownerId: p.ownerId.value,
+                weaponKind: p.weaponKind,
+                trajectory: {
+                    start: vec(p.trajectory.start),
+                    control: vec(p.trajectory.control),
+                    end: vec(p.trajectory.end),
+                },
+                speed: p.speed,
+                acceleration: p.acceleration,
+                radius: p.radius.value,
+                spawnedAt: p.spawnedAt.toISOString(),
+                lifetime: p.lifetime,
+                travelled: p.travelled,
+                previousTravelled: p.previousTravelled,
+            })),
+            pickups: battle.pickups.map(p => ({
+                id: p.id.value,
+                kind: p.kind,
+                position: vec(p.position),
+                radius: p.radius.value,
+            })),
             winnerId: battle.winnerId?.value ?? null,
-            lastMoveAt: battle.lastMoveAt,
+            createdAt: battle.createdAt.toISOString(),
+            finishedAt: battle.finishedAt?.toISOString() ?? null,
+            sequence: battle.sequence,
+            nextPickupAt: battle.nextPickupAt?.toISOString() ?? null,
         };
     }
 
     static toDomain(battle: BattleCacheObject): BattleEntity {
-        const props = {
+        return BattleEntity.create({
             id: new BattleId(battle.id),
-            playerIds: new BattlePlayerIds(battle.playerIds.map((id: string) => new ProfileId(id))),
-            board: BoardMapper.toDomain(battle.board),
+            playerIds: new BattlePlayerIds(battle.playerIds.map(id => new ProfileId(id))),
             status: StatusMapper.toDomain(battle.status),
+            map: BattleMap.create(battle.map.width, battle.map.height),
+            participants: battle.participants.map(p => ParticipantEntity.create({
+                id: new ProfileId(p.id),
+                state: p.state as ParticipantStateEnum,
+                connected: p.connected,
+                position: toVec(p.position),
+                velocity: toVec(p.velocity),
+                radius: new Radius(p.radius),
+                lives: new Lives(p.lives),
+                invulnerableUntil: date(p.invulnerableUntil),
+                weapon: Weapon.of(p.weapon as WeaponKindEnum, domainBattleConfig.weapons),
+                targetId: p.targetId ? new ProfileId(p.targetId) : null,
+                aim: new AimVector(p.aim.x, p.aim.y),
+                autoFireReadyAt: new Date(p.autoFireReadyAt),
+                fireReadyAt: new Date(p.fireReadyAt),
+                intent: p.intent
+                    ? Intent.create({
+                        move: new MoveVector(toVec(p.intent.move)),
+                        aim: new AimVector(p.intent.aim.x, p.intent.aim.y),
+                        switchTarget: p.intent.switchTarget as TargetSwitchEnum,
+                        fire: p.intent.fire,
+                        receivedAt: new Date(p.intent.receivedAt),
+                        expiresAt: new Date(p.intent.expiresAt),
+                    })
+                    : null,
+            })),
+            projectiles: battle.projectiles.map(p => ProjectileEntity.create({
+                id: new ProjectileId(p.id),
+                ownerId: new ProfileId(p.ownerId),
+                weaponKind: p.weaponKind as WeaponKindEnum,
+                trajectory: Trajectory.create(
+                    toVec(p.trajectory.start),
+                    toVec(p.trajectory.control),
+                    toVec(p.trajectory.end),
+                ),
+                speed: p.speed,
+                acceleration: p.acceleration,
+                radius: new Radius(p.radius),
+                spawnedAt: new Date(p.spawnedAt),
+                lifetime: p.lifetime,
+                travelled: p.travelled,
+                previousTravelled: p.previousTravelled,
+            })),
+            pickups: battle.pickups.map(p => PickupEntity.create({
+                id: new PickupId(p.id),
+                kind: p.kind as PickupKindEnum,
+                position: toVec(p.position),
+                radius: new Radius(p.radius),
+            })),
             winnerId: battle.winnerId ? new ProfileId(battle.winnerId) : null,
-            lastMoveAt: battle.lastMoveAt,
-        };
-
-        return BattleEntity.create(props);
+            createdAt: new Date(battle.createdAt),
+            finishedAt: date(battle.finishedAt),
+            sequence: battle.sequence,
+            nextPickupAt: date(battle.nextPickupAt),
+        });
     }
 }
 

@@ -12,6 +12,8 @@ import StatusUseCase from "../application/use-cases/health/status";
 import BattleCreateUseCase from "../application/use-cases/engine/battle-init";
 import BattleMoveUseCase from "../application/use-cases/engine/battle-move";
 import BattleLeaveUseCase from "../application/use-cases/engine/battle-leave";
+import BattleDisconnectUseCase from "../application/use-cases/engine/battle-disconnect";
+import BattleTickUseCase from "../application/use-cases/engine/battle-tick";
 
 import GrpcService from "../infrastructure/grpc/service";
 import grpcConfig from "../infrastructure/grpc/grpc.config";
@@ -38,16 +40,14 @@ import messageConsumersConfig from "../infrastructure/message/configs/consumers.
 import MatchmakingMatchedConsumer from "../infrastructure/message/consumers/matchmaking-matched.consumer";
 import messageProducersConfig from "../infrastructure/message/configs/producers.config";
 
-import {TimerService, TimerCallbackFactoryHolder} from "@shared/timer";
-import BattleTimeoutCallbackFactory from "../infrastructure/timer/callbacks/battle-timeout-callback-factory";
 import domainBattleConfig from "../domain/battle/config/config";
 import BattleEntity from "../domain/battle/battle.entity";
 import BattleService from "../infrastructure/battle/service";
 import EngineStreamContainer from "../infrastructure/grpc/streams/engine.stream.container";
 import BattleId from "../domain/battle/value-objects/battle-id.vo";
-import BattleTimeoutUseCase from "../application/use-cases/engine/battle-timeout";
-import BattleStartUseCase from "../application/use-cases/engine/battle-start";
-import BattleStatusStartedRule from "../domain/battle/rules/battle-status-started.rule";
+import BattleJoinUseCase from "../application/use-cases/engine/battle-join";
+import BattleTicker from "../infrastructure/battle/ticker";
+import battleServiceConfig from "../infrastructure/battle/config";
 
 function buildApplication() {
     // Infrastructure
@@ -58,9 +58,6 @@ function buildApplication() {
 
     const messageLogger = new MessageLogger(elasticService, messagesConfig);
 
-    const timerCallbackFactoryHolder = new TimerCallbackFactoryHolder<BattleId>();
-    const timerService =
-        new TimerService<string, BattleId>(timerCallbackFactoryHolder, domainBattleConfig.battleTurnTimeLimit);
 
     const cacheService = new CacheService(redisConfig);
 
@@ -69,8 +66,6 @@ function buildApplication() {
         messageConfig,
         messageProducersConfig,
     );
-
-    const battleStatusStartedRule = new BattleStatusStartedRule();
 
     // Cache stores
     const battleCacheStore = new CacheStore(
@@ -102,42 +97,37 @@ function buildApplication() {
 
     const battleMoveUseCase = new BattleMoveUseCase(battleStateStore);
 
-    const battleStartUseCase = new BattleStartUseCase(battleStateStore);
+    const battleJoinUseCase = new BattleJoinUseCase(battleStateStore);
 
     const battleLeaveUseCase = new BattleLeaveUseCase(battleStateStore);
 
-    const battleTimeoutUseCase = new BattleTimeoutUseCase(
-        battleStateStore,
-        battleLeaveUseCase,
-        battleStatusStartedRule
-    );
+    const battleDisconnectUseCase = new BattleDisconnectUseCase(battleStateStore);
+
+    const battleTickUseCase = new BattleTickUseCase(battleStateStore, battleServiceConfig.persistInterval);
 
     const engineStreamContainer = new EngineStreamContainer(messageLogger);
 
     const battleService = new BattleService(
-        battleTimeoutUseCase,
         battleCreateUseCase,
+        battleJoinUseCase,
         battleMoveUseCase,
-        battleStartUseCase,
         battleLeaveUseCase,
-        timerService,
+        battleDisconnectUseCase,
+        battleTickUseCase,
         jobService,
         engineStreamContainer,
         messageLogger,
         messageProducersConfig.battleStarted,
         messageProducersConfig.battleUpdated,
         messageProducersConfig.battleTerminated,
-        domainBattleConfig.battleTurnTimeLimit,
-        domainBattleConfig.battleStartTimeLimit,
+        battleServiceConfig.updatedHeartbeat,
     );
 
-
-    // Timer callbacks
-    const battleTimeoutCallbackFactory = new BattleTimeoutCallbackFactory(
+    // Цикл симуляции
+    const battleTicker = new BattleTicker(
         battleService,
+        domainBattleConfig.tickRate,
     );
-
-    timerCallbackFactoryHolder.factory = battleTimeoutCallbackFactory;
 
 
     const statusUseCase = new StatusUseCase();
@@ -188,6 +178,7 @@ function buildApplication() {
 
     return new Application(
         grpcService,
+        battleTicker,
         stateStoreService,
         jobService,
         messageService,

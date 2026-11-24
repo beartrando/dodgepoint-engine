@@ -5,10 +5,12 @@ import JobService from "../infrastructure/job/service";
 import MessageService from "../infrastructure/message/service";
 import StateStoreService from "../infrastructure/state-store/service";
 import CacheService from "../infrastructure/cache/service";
+import BattleTicker from "../infrastructure/battle/ticker";
 
 export class Application {
     constructor(
         private readonly grpcService: GrpcService,
+        private readonly battleTicker: BattleTicker,
         private readonly stateStoreService: StateStoreService,
         private readonly jobService: JobService,
         private readonly messageService: MessageService,
@@ -35,6 +37,7 @@ export class Application {
             await this.cacheService.start();
             await this.stateStoreService.start();
             await this.grpcService.start();
+            this.battleTicker.start();
 
             if (!await this.elasticService.check()) {
                 logger.warn(
@@ -55,6 +58,7 @@ export class Application {
     }
 
     async stop() {
+        this.battleTicker.stop();
         await this.grpcService.stop();
         await this.stateStoreService.stop();
         await this.cacheService.stop();

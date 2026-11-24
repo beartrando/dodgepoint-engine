@@ -12,6 +12,9 @@ export interface CachedIdStateStoreInterface<
     clear(): Promise<void>;
 
     restore(): Promise<TEntity[]>;
+
+    /** Все сущности из памяти процесса. */
+    all(): TEntity[];
 }
 
 export default CachedIdStateStoreInterface;

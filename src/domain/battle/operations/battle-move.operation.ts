@@ -1,55 +1,47 @@
 import BattleEntity from "../battle.entity";
 import BattleMove from "../value-objects/battle-move.vo";
-
-import BattleCellRule from "../rules/battle-cell.rule";
-import BattleDrawRule from "../rules/battle-draw.rule";
-import BattleTurnRule from "../rules/battle-turn.rule";
-import BattleWinRule from "../rules/battle-win.rule";
-import BattleStatusEnum from "../enums/battle-status.enum";
+import Intent from "../value-objects/intent.vo";
 import BattleStatusStartedRule from "../rules/battle-status-started.rule";
+import ParticipantActiveRule from "../rules/participant-active.rule";
 
+/**
+ * Приём управляющего пакета: записывает участнику намерение со сроком
+ * now + intentDuration. Мир не двигает — это делает только шаг симуляции.
+ * Пакеты вне STARTED и от неактивных участников отклоняются (возвращается false).
+ */
 export class BattleMoveOperation {
     constructor(
-        private readonly battleStatusStartedRule: BattleStatusStartedRule,
-        private readonly cellRule: BattleCellRule,
-        private readonly turnRule: BattleTurnRule,
-        private readonly winRule: BattleWinRule,
-        private readonly drawRule: BattleDrawRule,
+        private readonly statusStartedRule: BattleStatusStartedRule,
+        private readonly participantActiveRule: ParticipantActiveRule,
+        private readonly intentDuration: number,
     ) {
     }
 
-    execute(
-        entity: BattleEntity,
-        move: BattleMove,
-    ): BattleEntity {
-        const playerId = move.profileId;
-
-        const turnPlayerId = this.turnRule.calculate(entity);
-
-        if (!this.battleStatusStartedRule.calculate(entity)) {
-            throw new Error("Battle is not started");
+    execute(entity: BattleEntity, move: BattleMove, now: Date): boolean {
+        if (!this.statusStartedRule.calculate(entity)) {
+            return false;
         }
 
-        if (!playerId.equals(turnPlayerId)) {
-            throw new Error("Cannot move battle: not your turn");
+        if (!this.participantActiveRule.calculate(entity, move.profileId)) {
+            return false;
         }
 
-        if (!this.cellRule.calculate(entity, move.cellIdx)) {
-            throw new Error("Cannot move battle: cell is not empty");
+        const participant = entity.participant(move.profileId);
+
+        if (!participant) {
+            return false;
         }
 
-        // logger.log(entity)
-        // logger.log(move)
-        entity.move(move);
+        participant.acceptIntent(Intent.create({
+            move: move.move,
+            aim: move.aim,
+            switchTarget: move.switchTarget,
+            fire: move.fire,
+            receivedAt: now,
+            expiresAt: new Date(now.getTime() + this.intentDuration * 1000),
+        }));
 
-        if (this.winRule.calculate(entity)) {
-            entity.finish(playerId);
-        } else if (this.drawRule.calculate(entity)) {
-            entity.finish();
-        }
-
-        // logger.log(entity)
-        return entity;
+        return true;
     }
 }
 

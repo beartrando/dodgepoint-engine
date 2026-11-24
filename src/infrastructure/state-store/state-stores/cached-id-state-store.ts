@@ -39,6 +39,10 @@ export class CachedIdStateStore<
         await this.cacheStore.clear();
     }
 
+    all(): TEntity[] {
+        return [...this._registry.values()];
+    }
+
     async restore(): Promise<TEntity[]> {
         const entities = await this.cacheStore.loadAll();
 

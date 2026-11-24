@@ -10,7 +10,12 @@ import BattleLeaveProtoMapper from "../mappers/battle-leave.proto.mapper";
 import EngineStream from "../types/engine.stream";
 import EngineStreamContainer from "../streams/engine.stream.container";
 import BattleService from "../../battle/service";
-import BattleStartProtoMapper from "../mappers/battle-start-proto.mapper";
+import * as battleProto from '../../../contracts/proto/battle';
+import * as grpc from "@grpc/grpc-js";
+import callbackError from "./callback.error";
+import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
+import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
+import BattleDisconnectProtoMapper from "../mappers/battle-disconnect.proto.mapper";
 import {BATTLE_CHANNEL_PATH} from "../../persistent-logger/stream-constant";
 
 export class EngineHandler {
@@ -19,6 +24,24 @@ export class EngineHandler {
         private readonly engineStreamContainer: EngineStreamContainer,
         private readonly messageLogger?: MessageLogger,
     ) {
+    }
+
+    /** Добор участника в идущую битву (вызывает orchestration). */
+    async join(
+        call: grpc.ServerUnaryCall<engineProto.BattleJoinRequest, battleProto.BattleResponse>,
+        callback: grpc.sendUnaryData<battleProto.BattleResponse>,
+    ) {
+        try {
+            const battle = await this.battleService.join(
+                new BattleId(call.request.battleId),
+                new ProfileId(call.request.profileId),
+            );
+
+            callback(null, battleProto.BattleResponse.create({battle}));
+        } catch (err) {
+            logger.error({err}, "engine join failed");
+            callbackError(callback, err);
+        }
     }
 
     async battleChannel(call: EngineStream) {
@@ -40,17 +63,9 @@ export class EngineHandler {
                             const battleEntity: BattleEntity = BattleProtoMapper.toDomain(event.create);
                             await this.battleService.create(battleEntity);
                         } else if (event.start) {
-                            void this.messageLogger?.logIn(
-                                BATTLE_CHANNEL_PATH,
-                                event.start,
-                            );
-                            const battleStart = BattleStartProtoMapper.toDomain(event.start);
-                            await this.battleService.start(battleStart);
+                            // Подтверждение старта больше не требуется: битва стартует при создании.
                         } else if (event.move) {
-                            void this.messageLogger?.logIn(
-                                BATTLE_CHANNEL_PATH,
-                                event.move,
-                            );
+                            // Управляющие пакеты идут непрерывно — в persistent-logger не пишутся.
                             const battleMove = BattleMoveProtoMapper.toDomain(event.move);
                             await this.battleService.move(battleMove);
                         } else if (event.leave) {
@@ -60,6 +75,13 @@ export class EngineHandler {
                             );
                             const battleLeave = BattleLeaveProtoMapper.toDomain(event.leave);
                             await this.battleService.leave(battleLeave);
+                        } else if (event.disconnect) {
+                            void this.messageLogger?.logIn(
+                                BATTLE_CHANNEL_PATH,
+                                event.disconnect,
+                            );
+                            const battleDisconnect = BattleDisconnectProtoMapper.toDomain(event.disconnect);
+                            await this.battleService.disconnect(battleDisconnect);
                         } else if (event.ping) {
                             // logger.info('Streaming-engine stream Ping');
                             const ping = emptyProto.Empty.create({});
