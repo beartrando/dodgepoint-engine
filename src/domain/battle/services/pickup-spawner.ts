@@ -7,15 +7,29 @@ import SpawnPointResolver from "./spawn-point-resolver";
 export type PickupSpawnConfig = {
     /** Интервал появления, с. 0 — бонусы не появляются. */
     spawnInterval: number;
-    /** Максимум бонусов на карте одновременно. 0 — бонусы не появляются. */
-    maxCount: number;
+    /** Целевое число бонусов в начале битвы. */
+    targetStart: number;
+    /** Нижняя граница целевого числа. */
+    targetMin: number;
+    /** Верхняя граница целевого числа. 0 — бонусы не появляются. */
+    targetMax: number;
+    /** На сколько растёт цель за каждое окончательное выбывание. */
+    eliminationStep: number;
+    /** Сколько секунд без выбываний цель держится, прежде чем начать убывать. */
+    decayDelay: number;
+    /** На сколько убывает цель в секунду после decayDelay без выбываний. */
+    decay: number;
     radius: number;
     spawnMinDistance: number;
 };
 
 /**
- * Появление бонусов по конфигу: раз в spawnInterval секунд, пока на карте
- * меньше maxCount бонусов. Нулевой интервал или нулевой максимум отключают появление.
+ * Появление бонусов с адаптивным целевым числом на карте.
+ *
+ * Цель растёт на eliminationStep за каждое окончательное выбывание (умирают часто —
+ * жизней больше) и убывает на decay в секунду, если никто не выбывал дольше decayDelay
+ * (умирают редко — жизней меньше). Новый бонус появляется раз в spawnInterval, пока
+ * бонусов на карте меньше цели; лишние не убираются — их просто подбирают.
  */
 export class PickupSpawner {
     constructor(
@@ -25,7 +39,14 @@ export class PickupSpawner {
     }
 
     isEnabled(): boolean {
-        return this.config.spawnInterval > 0 && this.config.maxCount > 0;
+        return this.config.spawnInterval > 0 && this.config.targetMax > 0;
+    }
+
+    /** Начало битвы: стартовая цель, отсчёт затухания с now, первое появление. */
+    start(battle: BattleEntity, now: Date): void {
+        battle.pickupTarget = this.clamp(this.config.targetStart);
+        battle.lastEliminationAt = now;
+        this.schedule(battle, now);
     }
 
     /** Запланировать следующее появление от момента now. */
@@ -35,12 +56,29 @@ export class PickupSpawner {
             : null;
     }
 
+    /** Пересчитать цель за шаг dt, на котором выбыло eliminations участников. */
+    adapt(battle: BattleEntity, now: Date, dt: number, eliminations: number): void {
+        if (eliminations > 0) {
+            battle.pickupTarget = this.clamp(battle.pickupTarget + eliminations * this.config.eliminationStep);
+            battle.lastEliminationAt = now;
+
+            return;
+        }
+
+        const quietSince = battle.lastEliminationAt ?? battle.createdAt;
+        const quiet = (now.getTime() - quietSince.getTime()) / 1000;
+
+        if (quiet >= this.config.decayDelay) {
+            battle.pickupTarget = this.clamp(battle.pickupTarget - this.config.decay * dt);
+        }
+    }
+
     spawnDue(battle: BattleEntity, now: Date): void {
         if (!battle.nextPickupAt || now.getTime() < battle.nextPickupAt.getTime()) {
             return;
         }
 
-        if (battle.pickups.length < this.config.maxCount) {
+        if (battle.pickups.length < Math.floor(battle.pickupTarget)) {
             const occupied = battle.activeParticipants().map(p => p.position);
 
             battle.addPickup(PickupEntity.create({
@@ -57,6 +95,12 @@ export class PickupSpawner {
         }
 
         this.schedule(battle, now);
+    }
+
+    private clamp(target: number): number {
+        const min = Math.min(this.config.targetMin, this.config.targetMax);
+
+        return Math.max(min, Math.min(this.config.targetMax, target));
     }
 }
 

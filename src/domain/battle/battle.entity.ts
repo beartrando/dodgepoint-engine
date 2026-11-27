@@ -24,6 +24,8 @@ export type BattleEntityProps = {
     finishedAt?: Date | null;
     sequence?: number;
     nextPickupAt?: Date | null;
+    pickupTarget?: number;
+    lastEliminationAt?: Date | null;
 };
 
 const TERMINAL_STATUSES = [
@@ -58,6 +60,10 @@ export class BattleEntity {
         public sequence: number,
         /** Когда появится следующий бонус; пусто — не запланирован. */
         public nextPickupAt: Date | null,
+        /** Целевое число бонусов на карте (адаптируется к темпу выбываний). */
+        public pickupTarget: number,
+        /** Последнее окончательное выбывание; пусто — с начала битвы не было. */
+        public lastEliminationAt: Date | null,
     ) {
     }
 
@@ -75,6 +81,8 @@ export class BattleEntity {
             props.finishedAt ?? null,
             props.sequence ?? 0,
             props.nextPickupAt ?? null,
+            props.pickupTarget ?? domainBattleConfig.pickup.targetStart,
+            props.lastEliminationAt ?? null,
         );
     }
 
@@ -127,6 +135,24 @@ export class BattleEntity {
 
         this.participants.push(participant);
         this.playerIds = this.playerIds.with(participant.id);
+    }
+
+    /**
+     * Возврат выбывшего или ушедшего участника: прежняя запись заменяется новой
+     * (свежие жизни, точка появления, оружие). Активного участника заменить нельзя.
+     */
+    replaceInactiveParticipant(participant: ParticipantEntity): void {
+        const index = this.participants.findIndex(p => p.id.equals(participant.id));
+
+        if (index === -1) {
+            throw new Error(`Participant ${participant.id.value} is not in battle`);
+        }
+
+        if (this.participants[index].isActive()) {
+            throw new Error(`Participant ${participant.id.value} is still active`);
+        }
+
+        this.participants[index] = participant;
     }
 
     addProjectile(projectile: ProjectileEntity): void {

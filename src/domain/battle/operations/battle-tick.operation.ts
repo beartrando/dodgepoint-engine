@@ -25,7 +25,8 @@ export type BattleTickConfig = {
  *  4. Стрельба: автоогонь по цели и дополнительный выстрел по fire.
  *  5. Движение снарядов, удаление истёкших и вышедших за карту.
  *  6. Попадания и подбор бонусов.
- *  7. Переназначение целей, появление бонусов, проверка завершения.
+ *  7. Переназначение целей, адаптация числа бонусов к темпу выбываний,
+ *     появление бонусов, проверка завершения.
  */
 export class BattleTickOperation {
     constructor(
@@ -80,9 +81,10 @@ export class BattleTickOperation {
                 continue;
             }
 
-            if (participant.canAutoFire(now)) {
+            const autoShots = participant.takeAutoFireShots(now, dt);
+
+            for (let i = 0; i < autoShots; i++) {
                 this.shootingService.shoot(entity, participant, target, now);
-                participant.markAutoFired(now);
             }
 
             if (fireRequests.has(participant.id.value) && participant.canFire(now)) {
@@ -105,6 +107,9 @@ export class BattleTickOperation {
 
         // 7. Цели, бонусы, завершение
         this.targetSelector.ensureTargets(entity);
+        const eliminations = events.filter(e => e.type === BattleEventTypeEnum.ParticipantEliminated).length;
+
+        this.pickupSpawner.adapt(entity, now, dt, eliminations);
         this.pickupSpawner.spawnDue(entity, now);
 
         if (this.finishRule.calculate(entity)) {

@@ -30,11 +30,52 @@ const at = (ms: number): Date => new Date(T0.getTime() + ms);
 /** Источник случайности, который всегда возвращает 0.5. */
 const fixedRandom: RandomSource = {next: () => 0.5};
 
+/**
+ * Арена круглая. Тесты расставляют участников в координатах 0..2000; чтобы все такие
+ * точки были внутри круга, тестовая арена — 6000 × 6000 (центр (3000, 3000), радиус 3000),
+ * а координаты из тестов сдвигаются на OFFSET.
+ */
+const ARENA = 6000;
+const OFFSET = 2000;
+const P = (x: number, y: number): Vec2 => new Vec2(x + OFFSET, y + OFFSET);
+
 const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig => ({
     ...domainBattleConfig,
-    pickup: {...domainBattleConfig.pickup, spawnInterval: 0, maxCount: 0},
+    arena: {width: ARENA, height: ARENA},
+    pickup: {...domainBattleConfig.pickup, spawnInterval: 0, targetMax: 0},
     ...overrides,
 });
+
+/** Конфигурация с явными параметрами боя — тесты не зависят от дефолтов и env. */
+const combatConfig = (props: Partial<{
+    autoFireInterval: number;
+    fireCooldown: number;
+    invulnerability: number;
+    spawnInvulnerability: number;
+}> = {}): DomainBattleConfig => {
+    const base = config();
+    const basic = base.weapons[WeaponKindEnum.Basic];
+
+    return {
+        ...base,
+        participant: {
+            ...base.participant,
+            invulnerability: props.invulnerability ?? 0,
+            spawnInvulnerability: props.spawnInvulnerability ?? 0,
+        },
+        weapons: {
+            ...base.weapons,
+            [WeaponKindEnum.Basic]: {
+                ...basic,
+                autoFireInterval: props.autoFireInterval ?? basic.autoFireInterval,
+                fireCooldown: props.fireCooldown ?? basic.fireCooldown,
+            },
+        },
+    };
+};
+
+const shotsBy = (battle: BattleEntity, id: ProfileId): number =>
+    battle.projectiles.filter(p => p.ownerId.equals(id)).length;
 
 const operations = (cfg: DomainBattleConfig = config()): BattleOperations =>
     buildBattleOperations(cfg, new SpawnPointResolver(fixedRandom));
@@ -65,7 +106,7 @@ const startedBattle = (
     domain.init(T0);
 
     for (const [id, position] of positions) {
-        battle.participant(id)!.position = position;
+        battle.participant(id)!.position = position.add(new Vec2(OFFSET, OFFSET));
     }
 
     // Цели назначены по исходным позициям — пересчитываем по заданным.
@@ -108,8 +149,11 @@ describe("BattleDomain", () => {
             expect(battle.activeParticipants()).toHaveLength(3);
         });
 
-        it("joins a participant into a running battle with spawn invulnerability", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
+        it("joins a participant into a running battle without invulnerability", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]],
+                operations(combatConfig({spawnInvulnerability: 0})),
+            );
 
             const events = domain.join(C, at(1000));
 
@@ -120,18 +164,49 @@ describe("BattleDomain", () => {
 
             expect(c.isActive()).toBe(true);
             expect(c.targetId).not.toBeNull();
-            expect(c.isInvulnerable(at(1000))).toBe(true);
-            expect(c.isInvulnerable(at(1000 + domainBattleConfig.participant.spawnInvulnerability * 1000))).toBe(false);
+            expect(c.isInvulnerable(at(1000))).toBe(false);
         });
 
-        it("join is idempotent for an active participant and forbidden after leaving", () => {
-            const {domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)], [C, new Vec2(900, 100)]]);
+        it("join is idempotent for an active participant", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
 
             expect(domain.join(A, at(10))).toEqual([]);
+            expect(battle.participants).toHaveLength(2);
+        });
+
+        it("a participant who left returns as a fresh one", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)], [C, new Vec2(900, 100)]]);
 
             domain.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: C}), at(20));
+            const events = domain.join(C, at(30));
 
-            expect(() => domain.join(C, at(30))).toThrow();
+            const c = battle.participant(C)!;
+
+            expect(events.map(e => e.type)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            expect(c.isActive()).toBe(true);
+            expect(c.lives.value).toBe(domainBattleConfig.participant.startLives);
+            expect(battle.participants.filter(p => p.id.equals(C))).toHaveLength(1);
+        });
+
+        it("an eliminated participant returns with start lives", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(130, 100)], [C, new Vec2(1900, 1900)]],
+                operations(combatConfig({invulnerability: 0})),
+            );
+            const b = battle.participant(B)!;
+
+            b.lives = b.lives.decrement().decrement().decrement().decrement();
+            domain.tick(at(100), 0.1);
+
+            expect(battle.participant(B)!.state).toBe(ParticipantStateEnum.Eliminated);
+
+            domain.join(B, at(3100));
+
+            const returned = battle.participant(B)!;
+
+            expect(returned.isActive()).toBe(true);
+            expect(returned.lives.value).toBe(domainBattleConfig.participant.startLives);
+            expect(returned.targetId).not.toBeNull();
         });
     });
 
@@ -144,7 +219,7 @@ describe("BattleDomain", () => {
             domain.tick(at(50), 0.05);
             const afterFirst = battle.participant(A)!.position.x;
 
-            expect(afterFirst).toBeCloseTo(500 + 260 * 0.05);
+            expect(afterFirst).toBeCloseTo(P(500, 0).x + 260 * 0.05);
 
             // Намерение действует 100 мс; после истечения движение прекращается.
             domain.tick(at(150), 0.05);
@@ -154,13 +229,16 @@ describe("BattleDomain", () => {
             expect(battle.participant(A)!.intent).toBeNull();
         });
 
-        it("clamps movement by map borders", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(20, 500)], [B, new Vec2(1500, 1500)]]);
+        it("clamps movement by the round arena wall", () => {
+            // Центр тестовой арены — P(1000, 1000), радиус 3000: A у самой стены справа.
+            const {battle, domain} = startedBattle([[A, new Vec2(1000 + 2990, 1000)], [B, new Vec2(1000, 1000)]]);
 
-            domain.move(move(A, {move: MoveVector.create(-1, 0)}), T0);
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
             domain.tick(at(50), 0.05);
 
-            expect(battle.participant(A)!.position.x).toBe(battle.participant(A)!.radius.value);
+            const a = battle.participant(A)!;
+
+            expect(a.position.distanceTo(battle.map.center)).toBeCloseTo(battle.map.radius - a.radius.value);
         });
 
         it("rejects intents before start and from inactive participants", () => {
@@ -170,6 +248,30 @@ describe("BattleDomain", () => {
 
             expect(battle.participant(A)!.isActive()).toBe(false);
             expect(domain.move(move(A), T0)).toBe(false);
+        });
+
+        it("keeps fire and target switch from an earlier packet within the same tick", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(200, 100)], [C, new Vec2(900, 100)]],
+                operations(combatConfig({autoFireInterval: 100, fireCooldown: 0})),
+            );
+            const shotsBefore = shotsBy(battle, A);
+
+            // Два пакета до шага: первый с действиями, второй — только движение.
+            domain.move(move(A, {fire: true, switchTarget: TargetSwitchEnum.Next}), at(10));
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), at(20));
+            domain.tick(at(50), 0.05);
+
+            expect(shotsBy(battle, A)).toBe(shotsBefore + 1);
+            expect(battle.participant(A)!.targetId?.value).toBe("c");
+            expect(battle.participant(A)!.velocity.x).toBeGreaterThan(0);
+
+            // Действия исполнились один раз и дальше не повторяются.
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), at(60));
+            domain.tick(at(100), 0.05);
+
+            expect(shotsBy(battle, A)).toBe(shotsBefore + 1);
+            expect(battle.participant(A)!.targetId?.value).toBe("c");
         });
 
         it("switches target once per packet", () => {
@@ -195,48 +297,91 @@ describe("BattleDomain", () => {
     });
 
     describe("shooting and damage", () => {
-        it("auto-fires at target once per auto fire interval", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]]);
+        it("auto-fire keeps its own pace regardless of the tick rate", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 0.06})),
+            );
 
-            domain.tick(at(10), 0.01);
+            // Первый выстрел — на стартовом шаге.
+            expect(shotsBy(battle, A)).toBe(1);
 
-            // Оба участника выстрелили автоогнём.
-            expect(battle.projectiles).toHaveLength(2);
+            // 600 мс тиками по 50 мс: интервал 60 мс не кратен тику,
+            // но готовность копится — ровно 10 выстрелов, а не 6.
+            for (let ms = 50; ms <= 600; ms += 50) {
+                domain.tick(at(ms), 0.05);
+            }
 
-            domain.tick(at(20), 0.01);
-
-            expect(battle.projectiles).toHaveLength(2);
+            expect(shotsBy(battle, A)).toBe(11);
         });
 
-        it("fires an extra shot on fire respecting cooldown", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]]);
+        it("auto-fires several shots per tick when the interval is shorter than the tick", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 0.02})),
+            );
 
-            domain.tick(at(10), 0.01);
-            const afterAuto = battle.projectiles.filter(p => p.ownerId.equals(A)).length;
+            domain.tick(at(50), 0.05);
+
+            // Готовность на 20 и 40 мс.
+            expect(shotsBy(battle, A)).toBe(1 + 2);
+        });
+
+        it("does not burst accumulated auto-fire after a pause", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 0.06})),
+            );
+
+            // Шаг после долгой паузы: готовность копится только в пределах шага.
+            domain.tick(at(2000), 0.05);
+
+            expect(shotsBy(battle, A)).toBe(1 + 1);
+        });
+
+        it("fires one extra shot per fire request respecting cooldown", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 100, fireCooldown: 0.1})),
+            );
+            const afterAuto = shotsBy(battle, A);
 
             domain.move(move(A, {fire: true}), at(10));
-            domain.tick(at(20), 0.01);
+            domain.tick(at(50), 0.05);
 
-            expect(battle.projectiles.filter(p => p.ownerId.equals(A)).length).toBe(afterAuto + 1);
+            expect(shotsBy(battle, A)).toBe(afterAuto + 1);
 
-            // Кулдаун 0,2 с ещё не прошёл.
-            domain.move(move(A, {fire: true}), at(20));
-            domain.tick(at(30), 0.01);
+            // Кулдаун 0,1 с ещё не прошёл.
+            domain.move(move(A, {fire: true}), at(60));
+            domain.tick(at(100), 0.05);
 
-            expect(battle.projectiles.filter(p => p.ownerId.equals(A)).length).toBe(afterAuto + 1);
+            expect(shotsBy(battle, A)).toBe(afterAuto + 1);
+
+            domain.move(move(A, {fire: true}), at(160));
+            domain.tick(at(200), 0.05);
+
+            expect(shotsBy(battle, A)).toBe(afterAuto + 2);
         });
 
-        it("hit takes one life and grants invulnerability", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(130, 100)]]);
+        it("every hit takes a life, even in adjacent ticks", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(130, 100)]],
+                operations(combatConfig({autoFireInterval: 0.1, invulnerability: 0})),
+            );
             const b = battle.participant(B)!;
+            const startLives = b.lives.value;
 
-            // Снаряд A вылетает из точки A и за шаг долетает до B (30 ед).
-            const events = domain.tick(at(100), 0.1);
+            // Снаряд со стартового шага за 50 мс долетает до B (30 ед).
+            const first = domain.tick(at(50), 0.05);
+            // Следующий выстрел (готов на 100 мс) попадает в соседнем тике.
+            const second = domain.tick(at(100), 0.05);
 
-            expect(events.some(e => e.type === BattleEventTypeEnum.ParticipantHit)).toBe(true);
-            expect(b.lives.value).toBe(domainBattleConfig.participant.startLives - 1);
-            expect(b.isInvulnerable(at(100))).toBe(true);
-            expect(b.isInvulnerable(at(1100))).toBe(false);
+            const hitsOnB = [...first, ...second]
+                .filter(e => e.type === BattleEventTypeEnum.ParticipantHit && e.profileId.equals(B));
+
+            expect(b.lives.value).toBe(startLives - 2);
+            expect(hitsOnB.length).toBe(2);
+            expect(b.isInvulnerable(at(100))).toBe(false);
         });
 
         it("eliminates participant at zero lives, the arena keeps running", () => {
@@ -252,6 +397,22 @@ describe("BattleDomain", () => {
             expect(events.map(e => e.type)).toContain(BattleEventTypeEnum.ParticipantEliminated);
             expect(events.map(e => e.type)).not.toContain(BattleEventTypeEnum.BattleFinished);
             expect(battle.status.value).toBe(BattleStatusEnum.Started);
+            expect(battle.winnerId).toBeNull();
+        });
+
+        it("finishes without a winner when the last participants are eliminated at once", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(130, 100)]]);
+
+            for (const id of [A, B]) {
+                const p = battle.participant(id)!;
+                p.lives = p.lives.decrement().decrement().decrement().decrement();
+            }
+
+            const events = domain.tick(at(100), 0.1);
+
+            expect(battle.activeParticipants()).toHaveLength(0);
+            expect(events).toContainEqual({type: BattleEventTypeEnum.BattleFinished, winnerId: null});
+            expect(battle.winnerId).toBeNull();
         });
     });
 
@@ -301,7 +462,7 @@ describe("BattleDomain", () => {
 
             expect(a.connected).toBe(false);
             expect(a.isActive()).toBe(true);
-            expect(a.position.x).toBe(500);
+            expect(a.position.x).toBe(P(500, 0).x);
         });
     });
 
@@ -316,7 +477,7 @@ describe("BattleDomain", () => {
 
         it("spawn by interval up to max count and give a life when collected", () => {
             const cfg = config({
-                pickup: {...domainBattleConfig.pickup, spawnInterval: 1, maxCount: 1, spawnMinDistance: 0},
+                pickup: {...domainBattleConfig.pickup, spawnInterval: 1, targetStart: 1, targetMin: 1, targetMax: 1, spawnMinDistance: 0},
             });
             const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]], operations(cfg));
 

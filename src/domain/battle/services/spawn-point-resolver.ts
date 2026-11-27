@@ -5,7 +5,7 @@ import RandomSource from "./random-source";
 const ATTEMPTS = 30;
 
 /**
- * Подбор случайной точки появления на карте на минимальной дистанции
+ * Подбор случайной точки появления внутри круглой арены на минимальной дистанции
  * от занятых точек. Если за ATTEMPTS попыток подходящей точки нет,
  * берётся самая удалённая из найденных.
  */
@@ -20,10 +20,7 @@ export class SpawnPointResolver {
         let bestDistance = -1;
 
         for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-            const candidate = new Vec2(
-                radius + this.random.next() * Math.max(0, map.width - 2 * radius),
-                radius + this.random.next() * Math.max(0, map.height - 2 * radius),
-            );
+            const candidate = map.pointAt(this.random.next(), this.random.next(), radius);
 
             const distance = occupied.length
                 ? Math.min(...occupied.map(point => point.distanceTo(candidate)))

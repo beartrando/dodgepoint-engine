@@ -62,6 +62,26 @@ export class Intent {
             this.expiresAt,
         );
     }
+
+    /**
+     * Новое намерение с перенесёнными неисполненными действиями предыдущего:
+     * если между шагами пришло несколько пакетов, выстрел и смена цели из
+     * ранних не теряются. Своя смена цели нового намерения важнее.
+     */
+    withPendingActionsOf(previous: Intent | null): Intent {
+        if (!previous || !previous.hasActions()) {
+            return this;
+        }
+
+        return new Intent(
+            this.move,
+            this.aim,
+            this.switchTarget !== TargetSwitchEnum.None ? this.switchTarget : previous.switchTarget,
+            this.fire || previous.fire,
+            this.receivedAt,
+            this.expiresAt,
+        );
+    }
 }
 
 export default Intent;

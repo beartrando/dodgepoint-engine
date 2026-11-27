@@ -85,6 +85,8 @@ export interface BattleCacheObject {
     finishedAt: string | null;
     sequence: number;
     nextPickupAt: string | null;
+    pickupTarget?: number;
+    lastEliminationAt?: string | null;
 }
 
 const vec = (v: Vec2): Vec2Cache => ({x: v.x, y: v.y});
@@ -153,6 +155,8 @@ export class BattleCacheMapper {
             finishedAt: battle.finishedAt?.toISOString() ?? null,
             sequence: battle.sequence,
             nextPickupAt: battle.nextPickupAt?.toISOString() ?? null,
+            pickupTarget: battle.pickupTarget,
+            lastEliminationAt: battle.lastEliminationAt?.toISOString() ?? null,
         };
     }
 
@@ -215,6 +219,8 @@ export class BattleCacheMapper {
             finishedAt: date(battle.finishedAt),
             sequence: battle.sequence,
             nextPickupAt: date(battle.nextPickupAt),
+            pickupTarget: battle.pickupTarget,
+            lastEliminationAt: date(battle.lastEliminationAt ?? null),
         });
     }
 }

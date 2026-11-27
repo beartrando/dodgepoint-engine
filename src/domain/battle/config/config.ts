@@ -57,9 +57,9 @@ export const domainBattleConfig = {
         /** Жизни на старте. */
         startLives: env("BATTLE_PARTICIPANT_START_LIVES", 5),
         /** Неуязвимость после попадания, с. */
-        invulnerability: env("BATTLE_PARTICIPANT_INVULNERABILITY", 1),
+        invulnerability: env("BATTLE_PARTICIPANT_INVULNERABILITY", 0),
         /** Неуязвимость участника, добавленного в идущую битву, с. */
-        spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 2),
+        spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 0),
         /** Минимальная дистанция между участниками при появлении. */
         spawnMinDistance: env("BATTLE_PARTICIPANT_SPAWN_MIN_DISTANCE", 400),
         /** Оружие, которое участник получает при создании битвы. */
@@ -68,8 +68,8 @@ export const domainBattleConfig = {
 
     weapons: {
         [WeaponKindEnum.Basic]: {
-            autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.6),
-            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.2),
+            autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.24),
+            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.08),
             projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 620),
             projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 2.5),
             projectileRadius: env("BATTLE_WEAPON_BASIC_PROJECTILE_RADIUS", 5),
@@ -80,9 +80,20 @@ export const domainBattleConfig = {
 
     pickup: {
         /** Интервал появления бонуса, с. 0 — бонусы не появляются. */
-        spawnInterval: env("BATTLE_PICKUP_SPAWN_INTERVAL", 15),
-        /** Сколько бонусов может одновременно лежать на карте. 0 — бонусы не появляются. */
-        maxCount: env("BATTLE_PICKUP_MAX_COUNT", 1),
+        spawnInterval: env("BATTLE_PICKUP_SPAWN_INTERVAL", 0.3),
+        /**
+         * Целевое число бонусов на карте адаптируется к темпу боя: каждое окончательное
+         * выбывание повышает его на eliminationStep, а если никто не выбывает дольше
+         * decayDelay секунд — оно убывает на decay в секунду. Границы — targetMin..targetMax.
+         * Лишние бонусы не убираются: пока их больше цели, новые не появляются.
+         */
+        targetStart: env("BATTLE_PICKUP_TARGET_START", 50),
+        targetMin: env("BATTLE_PICKUP_TARGET_MIN", 10),
+        /** 0 — бонусы не появляются. */
+        targetMax: env("BATTLE_PICKUP_TARGET_MAX", 150),
+        eliminationStep: env("BATTLE_PICKUP_TARGET_ELIMINATION_STEP", 10),
+        decayDelay: env("BATTLE_PICKUP_TARGET_DECAY_DELAY", 15),
+        decay: env("BATTLE_PICKUP_TARGET_DECAY", 1),
         /** Хитбокс бонуса. */
         radius: env("BATTLE_PICKUP_RADIUS", 14),
         /** Минимальная дистанция от участников при появлении. */

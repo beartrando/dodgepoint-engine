@@ -43,7 +43,7 @@ export class BattleInitOperation {
 
         entity.start();
         this.targetSelector.ensureTargets(entity);
-        this.pickupSpawner.schedule(entity, now);
+        this.pickupSpawner.start(entity, now);
 
         return [{type: BattleEventTypeEnum.BattleStarted}];
     }

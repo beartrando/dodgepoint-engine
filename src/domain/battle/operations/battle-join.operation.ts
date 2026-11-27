@@ -11,7 +11,8 @@ import {ValidationError} from "@shared/errors";
  * Добавление участника в идущую битву (добор matchmaking'ом на освободившееся место).
  * Участник входит сразу: появляется на минимальной дистанции от остальных,
  * с начальными жизнями и неуязвимостью spawnInvulnerability.
- * Повторный вход ушедшего участника запрещён; вход уже активного — без изменений.
+ * Выбывший или ушедший участник может вернуться — он появляется заново, как новый;
+ * вход уже активного — без изменений.
  */
 export class BattleJoinOperation {
     constructor(
@@ -29,19 +30,21 @@ export class BattleJoinOperation {
 
         const existing = entity.participant(profileId);
 
-        if (existing) {
-            if (existing.isActive()) {
-                return [];
-            }
-
-            throw new ValidationError("Cannot join battle: participant has already left it");
+        if (existing?.isActive()) {
+            return [];
         }
 
-        entity.addParticipant(this.participantFactory.create(
+        const participant = this.participantFactory.create(
             entity,
             profileId,
             new Date(now.getTime() + this.spawnInvulnerability * 1000),
-        ));
+        );
+
+        if (existing) {
+            entity.replaceInactiveParticipant(participant);
+        } else {
+            entity.addParticipant(participant);
+        }
 
         this.targetSelector.ensureTargets(entity);
 

@@ -82,9 +82,13 @@ export class ParticipantEntity {
         return this.state === ParticipantStateEnum.Active;
     }
 
-    /** Принять новое намерение, заменив текущее. */
+    /**
+     * Принять новое намерение, заменив текущее. Неисполненные разовые действия
+     * текущего (fire, смена цели) переносятся в новое — иначе пакет без действий,
+     * пришедший до шага симуляции, затёр бы выстрел из предыдущего пакета.
+     */
     acceptIntent(intent: Intent): void {
-        this.intent = intent;
+        this.intent = intent.withPendingActionsOf(this.intent);
     }
 
     /** Снять намерение, если его срок истёк: участник бездействует. */
@@ -157,16 +161,42 @@ export class ParticipantEntity {
         this.lives = this.lives.increment();
     }
 
-    canAutoFire(now: Date): boolean {
-        return now.getTime() >= this.autoFireReadyAt.getTime();
+    /**
+     * Сколько выстрелов автоогня накопилось за шаг длительностью dt, закончившийся в now.
+     * Готовность копится: следующий выстрел отсчитывается от момента предыдущего,
+     * а не от времени шага, поэтому темп стрельбы не привязан к частоте тиков и
+     * за один шаг может быть несколько выстрелов. Готовность из прошлого (простой
+     * без цели) не копится дальше начала шага — залпа после паузы нет.
+     */
+    takeAutoFireShots(now: Date, dt: number): number {
+        const nowMs = now.getTime();
+        const intervalMs = this.weapon.autoFireInterval * 1000;
+        let readyAt = Math.max(this.autoFireReadyAt.getTime(), nowMs - dt * 1000);
+
+        if (readyAt > nowMs) {
+            return 0;
+        }
+
+        if (intervalMs <= 0) {
+            this.autoFireReadyAt = now;
+
+            return 1;
+        }
+
+        let shots = 0;
+
+        while (readyAt <= nowMs) {
+            shots++;
+            readyAt += intervalMs;
+        }
+
+        this.autoFireReadyAt = new Date(readyAt);
+
+        return shots;
     }
 
     canFire(now: Date): boolean {
         return now.getTime() >= this.fireReadyAt.getTime();
-    }
-
-    markAutoFired(now: Date): void {
-        this.autoFireReadyAt = new Date(now.getTime() + this.weapon.autoFireInterval * 1000);
     }
 
     markFired(now: Date): void {
