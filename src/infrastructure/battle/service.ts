@@ -44,6 +44,8 @@ type PublishOptions = {
     updated: boolean;
     /** Писать исходящее сообщение в persistent-logger. */
     log: boolean;
+    /** Номер шага симуляции для BattleObject.tick (только для снимков шага). */
+    tick?: number;
 };
 
 /**
@@ -79,6 +81,9 @@ export class BattleService {
     /** Когда битва последний раз публиковалась в engine.battle_updated, мс. */
     private readonly lastUpdatedAt = new Map<string, number>();
 
+    /** Номер последнего шага симуляции битвы (BattleObject.tick). */
+    private readonly ticks = new Map<string, number>();
+
     async create(battle: BattleEntity): Promise<void> {
         const now = new Date();
 
@@ -113,10 +118,12 @@ export class BattleService {
 
     /**
      * Управляющий пакет. Отклонённые пакеты и пакеты для неизвестных битв
-     * молча игнорируются: они идут непрерывно, логировать каждый нельзя.
+     * не логируются: они идут непрерывно, логировать каждый нельзя.
+     *
+     * @returns null — битвы нет; false — пакет отклонён; true — принят.
      */
-    async move(battleMove: BattleMove): Promise<void> {
-        await this.battleMoveUseCase.execute(battleMove, new Date());
+    async move(battleMove: BattleMove): Promise<boolean | null> {
+        return this.battleMoveUseCase.execute(battleMove, new Date());
     }
 
     async leave(battleLeave: BattleLeave): Promise<void> {
@@ -140,23 +147,37 @@ export class BattleService {
         await this.battleDisconnectUseCase.execute(battleDisconnect);
     }
 
-    /** Шаг симуляции всех идущих битв. Вызывается BattleTicker. */
-    async tick(now: Date, dt: number): Promise<void> {
+    /**
+     * Шаг симуляции всех идущих битв. Вызывается BattleTicker.
+     * @returns сколько битв прошло шаг.
+     */
+    async tick(now: Date, dt: number): Promise<number> {
         const results = await this.battleTickUseCase.execute(now, dt);
 
         for (const result of results) {
-            const lastUpdatedAt = this.lastUpdatedAt.get(result.battle.id.value) ?? 0;
+            const battleId = result.battle.id.value;
+            const lastUpdatedAt = this.lastUpdatedAt.get(battleId) ?? 0;
             const heartbeatDue = now.getTime() - lastUpdatedAt >= this.updatedHeartbeat * 1000;
+            const tick = (this.ticks.get(battleId) ?? 0) + 1;
+
+            this.ticks.set(battleId, tick);
 
             this.publish(result, {
                 updated: heartbeatDue || result.events.some(event => LIFECYCLE_EVENTS.has(event.type)),
                 log: false,
+                tick,
             });
         }
+
+        return results.length;
     }
 
     private publish(result: BattleResult, options: PublishOptions): engineProto.BattleResponse["battle"] {
         const battleObject = BattleProtoMapper.toProto(result.battle);
+
+        if (battleObject && options.tick !== undefined) {
+            battleObject.tick = options.tick;
+        }
 
         if (options.updated) {
             this.jobService.enqueue(this.topicBattleUpdated, battleObject);
@@ -167,6 +188,7 @@ export class BattleService {
 
         if (result.battle.isTerminal()) {
             this.lastUpdatedAt.delete(result.battle.id.value);
+            this.ticks.delete(result.battle.id.value);
             this.terminated(result.battle.id);
         }
 

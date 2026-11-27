@@ -1,5 +1,6 @@
 import logger from "@shared/logger";
 import BattleService from "./service";
+import EngineMetrics from "../telemetry/engine.metrics";
 
 /** Верхняя граница шага, с: после паузы процесса мир не «прыгает» на большое расстояние. */
 const MAX_DT = 0.25;
@@ -18,6 +19,7 @@ export class BattleTicker {
     constructor(
         private readonly battleService: BattleService,
         private readonly tickRate: number,
+        private readonly metrics?: EngineMetrics,
     ) {
         if (!(tickRate > 0)) {
             throw new Error("Battle tick rate must be positive");
@@ -29,7 +31,7 @@ export class BattleTicker {
             return;
         }
 
-        this.lastTickAt = Date.now();
+        this.lastTickAt = 0;
         this.timer = setInterval(() => void this.step(), 1000 / this.tickRate);
 
         logger.info(`⏱ Battle ticker started at ${this.tickRate} Hz`);
@@ -44,18 +46,23 @@ export class BattleTicker {
 
     private async step(): Promise<void> {
         if (this.running) {
+            this.metrics?.tickSkippedOnce();
             return;
         }
 
         this.running = true;
 
         const nowMs = Date.now();
-        const dt = Math.min((nowMs - this.lastTickAt) / 1000, MAX_DT);
+        const intervalMs = this.lastTickAt ? nowMs - this.lastTickAt : null;
+        const dt = Math.min((intervalMs ?? 1000 / this.tickRate) / 1000, MAX_DT);
 
         this.lastTickAt = nowMs;
 
         try {
-            await this.battleService.tick(new Date(nowMs), dt);
+            const startedAt = performance.now();
+            const battles = await this.battleService.tick(new Date(nowMs), dt);
+
+            this.metrics?.tick(performance.now() - startedAt, intervalMs, battles);
         } catch (err) {
             logger.error({err}, "battle tick failed");
         } finally {

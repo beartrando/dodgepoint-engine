@@ -17,12 +17,14 @@ import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import BattleDisconnectProtoMapper from "../mappers/battle-disconnect.proto.mapper";
 import {BATTLE_CHANNEL_PATH} from "../../persistent-logger/stream-constant";
+import EngineMetrics from "../../telemetry/engine.metrics";
 
 export class EngineHandler {
     constructor(
         private readonly battleService: BattleService,
         private readonly engineStreamContainer: EngineStreamContainer,
         private readonly messageLogger?: MessageLogger,
+        private readonly metrics?: EngineMetrics,
     ) {
     }
 
@@ -67,7 +69,14 @@ export class EngineHandler {
                         } else if (event.move) {
                             // Управляющие пакеты идут непрерывно — в persistent-logger не пишутся.
                             const battleMove = BattleMoveProtoMapper.toDomain(event.move);
-                            await this.battleService.move(battleMove);
+                            const accepted = await this.battleService.move(battleMove);
+
+                            this.metrics?.move(
+                                event.move.battleId,
+                                event.move.profileId,
+                                event.move.seq,
+                                accepted === null ? "no_battle" : accepted ? "accepted" : "rejected",
+                            );
                         } else if (event.leave) {
                             void this.messageLogger?.logIn(
                                 BATTLE_CHANNEL_PATH,

@@ -47,6 +47,7 @@ import EngineStreamContainer from "../infrastructure/grpc/streams/engine.stream.
 import BattleId from "../domain/battle/value-objects/battle-id.vo";
 import BattleJoinUseCase from "../application/use-cases/engine/battle-join";
 import BattleTicker from "../infrastructure/battle/ticker";
+import EngineMetrics from "../infrastructure/telemetry/engine.metrics";
 import battleServiceConfig from "../infrastructure/battle/config";
 
 function buildApplication() {
@@ -105,7 +106,9 @@ function buildApplication() {
 
     const battleTickUseCase = new BattleTickUseCase(battleStateStore, battleServiceConfig.persistInterval);
 
-    const engineStreamContainer = new EngineStreamContainer(messageLogger);
+    const engineMetrics = new EngineMetrics();
+
+    const engineStreamContainer = new EngineStreamContainer(messageLogger, engineMetrics);
 
     const battleService = new BattleService(
         battleCreateUseCase,
@@ -127,6 +130,7 @@ function buildApplication() {
     const battleTicker = new BattleTicker(
         battleService,
         domainBattleConfig.tickRate,
+        engineMetrics,
     );
 
 
@@ -139,6 +143,7 @@ function buildApplication() {
         battleService,
         engineStreamContainer,
         messageLogger,
+        engineMetrics,
     );
 
     // Message consumers

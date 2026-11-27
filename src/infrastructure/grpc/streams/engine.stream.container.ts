@@ -4,6 +4,7 @@ import logger from "@shared/logger";
 import {injectTraceparent} from "@shared/otel";
 import type {MessageLogger} from "@shared/persistent-logger";
 import {BATTLE_CHANNEL_PATH} from "../../persistent-logger/stream-constant";
+import EngineMetrics from "../../telemetry/engine.metrics";
 
 export class EngineStreamContainer {
 
@@ -11,17 +12,25 @@ export class EngineStreamContainer {
 
     constructor(
         private readonly messageLogger?: MessageLogger,
+        private readonly metrics?: EngineMetrics,
     ) {
     }
 
     add(stream: EngineStream): void {
         logger.log('ENGINE STREAM CONNECT');
-        this.streams.add(stream);
+
+        if (!this.streams.has(stream)) {
+            this.streams.add(stream);
+            this.metrics?.streamOpened();
+        }
     }
 
     remove(stream: EngineStream): void {
         logger.log('ENGINE STREAM DISCONNECT');
-        this.streams.delete(stream);
+
+        if (this.streams.delete(stream)) {
+            this.metrics?.streamClosed();
+        }
     }
 
     /**
@@ -42,9 +51,15 @@ export class EngineStreamContainer {
 
         resp.traceparent = injectTraceparent();
 
+        let backpressured = 0;
+
         for (const stream of this.streams) {
-            stream.write(resp);
+            if (!stream.write(resp)) {
+                backpressured++;
+            }
         }
+
+        this.metrics?.snapshotWritten(this.streams.size, backpressured);
     }
 
 
