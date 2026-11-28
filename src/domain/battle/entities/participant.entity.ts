@@ -24,6 +24,10 @@ export type ParticipantEntityProps = {
     autoFireReadyAt?: Date;
     fireReadyAt?: Date;
     intent?: Intent | null;
+    /** С какого момента участник без связи; null — на связи. */
+    disconnectedAt?: Date | null;
+    /** Когда от участника последний раз был сигнал (вход, управляющий пакет); null — неизвестно. */
+    lastSeenAt?: Date | null;
 };
 
 /** Дискретные действия намерения, которые нужно исполнить на текущем шаге. */
@@ -56,6 +60,8 @@ export class ParticipantEntity {
         public autoFireReadyAt: Date,
         public fireReadyAt: Date,
         public intent: Intent | null,
+        public disconnectedAt: Date | null,
+        public lastSeenAt: Date | null,
     ) {
     }
 
@@ -75,6 +81,8 @@ export class ParticipantEntity {
             props.autoFireReadyAt ?? EPOCH,
             props.fireReadyAt ?? EPOCH,
             props.intent ?? null,
+            props.connected === false ? props.disconnectedAt ?? null : null,
+            props.lastSeenAt ?? null,
         );
     }
 
@@ -215,9 +223,31 @@ export class ParticipantEntity {
         this.clearIntent();
     }
 
-    disconnect(): void {
+    /** Связь потеряна. Повторная потеря не сдвигает момент первой. */
+    disconnect(now: Date): void {
         this.connected = false;
+        this.disconnectedAt ??= now;
         this.clearIntent();
+    }
+
+    /** От участника пришёл сигнал (вход, управляющий пакет): он на связи и не замер. */
+    seen(now: Date): void {
+        this.connected = true;
+        this.disconnectedAt = null;
+        this.lastSeenAt = now;
+    }
+
+    /** От участника не было сигнала не меньше timeout секунд. */
+    isIdleFor(now: Date, timeout: number): boolean {
+        return this.lastSeenAt !== null
+            && now.getTime() - this.lastSeenAt.getTime() >= timeout * 1000;
+    }
+
+    /** Без связи не меньше timeout секунд. */
+    isDisconnectedFor(now: Date, timeout: number): boolean {
+        return !this.connected
+            && this.disconnectedAt !== null
+            && now.getTime() - this.disconnectedAt.getTime() >= timeout * 1000;
     }
 
     private clearIntent(): void {

@@ -450,19 +450,149 @@ describe("BattleDomain", () => {
             expect(battle.status.value).toBe(BattleStatusEnum.Cancelled);
             expect(battle.finishedAt).toEqual(at(100));
         });
+    });
 
-        it("disconnected participant stays in the world without control", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]]);
+    describe("disconnect and idle", () => {
+        const timeouts = (disconnectTimeout: number, idleTimeout: number): BattleOperations => {
+            const base = config();
+
+            return operations({...base, participant: {...base.participant, disconnectTimeout, idleTimeout}});
+        };
+
+        const disconnect = (domain: BattleDomain, profileId: ProfileId, now: Date): void => {
+            domain.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId}), now);
+        };
+
+        it("disconnected participant stays without control until disconnectTimeout, then leaves", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 600),
+            );
 
             domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
-            domain.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId: A}));
-            domain.tick(at(50), 0.05);
+            disconnect(domain, A, T0);
+
+            expect(domain.tick(at(29_999), 0.05).map(e => e.type)).not.toContain(BattleEventTypeEnum.ParticipantLeft);
+            expect(battle.participant(A)!.isActive()).toBe(true);
+            expect(battle.participant(A)!.connected).toBe(false);
+            expect(battle.participant(A)!.position.x).toBe(P(500, 0).x);
+
+            const events = domain.tick(at(30_000), 0.05);
+
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: A});
+            expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
+            expect(battle.status.value).toBe(BattleStatusEnum.Started);
+        });
+
+        it("repeated disconnect does not postpone the timeout", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 600),
+            );
+
+            disconnect(domain, A, T0);
+            disconnect(domain, A, at(20_000));
+            domain.tick(at(30_000), 0.05);
+
+            expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
+        });
+
+        it("restore starts the disconnect timeout for a participant disconnected without a timestamp", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 600),
+            );
+
+            battle.participant(A)!.connected = false;
+            battle.participant(A)!.disconnectedAt = null;
+            domain.restore(at(1_000));
+            domain.move(move(B), at(2_000));
+            domain.tick(at(31_000), 0.05);
+
+            expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
+        });
+
+        it("move restores the connection", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 600),
+            );
+
+            disconnect(domain, A, T0);
+            domain.move(move(A), at(10_000));
+            domain.tick(at(40_000), 0.05);
 
             const a = battle.participant(A)!;
 
-            expect(a.connected).toBe(false);
+            expect(a.connected).toBe(true);
             expect(a.isActive()).toBe(true);
-            expect(a.position.x).toBe(P(500, 0).x);
+        });
+
+        it("join of an active participant restores the connection", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 600),
+            );
+
+            disconnect(domain, A, T0);
+
+            expect(domain.join(A, at(10_000))).toEqual([]);
+
+            domain.tick(at(40_000), 0.05);
+
+            expect(battle.participant(A)!.connected).toBe(true);
+            expect(battle.participant(A)!.isActive()).toBe(true);
+        });
+
+        it("participant without moves for idleTimeout leaves, the one sending moves stays", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(600, 60),
+            );
+
+            domain.move(move(B), at(30_000));
+
+            expect(domain.tick(at(59_999), 0.05).map(e => e.type)).not.toContain(BattleEventTypeEnum.ParticipantLeft);
+
+            const events = domain.tick(at(60_000), 0.05);
+
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: A});
+            expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
+            expect(battle.participant(B)!.isActive()).toBe(true);
+        });
+
+        it("battle finishes when all participants left by timeouts", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 60),
+            );
+
+            disconnect(domain, A, T0);
+            disconnect(domain, B, T0);
+
+            const events = domain.tick(at(30_000), 0.05);
+
+            expect(events.map(e => e.type)).toEqual([
+                BattleEventTypeEnum.ParticipantLeft,
+                BattleEventTypeEnum.ParticipantLeft,
+                BattleEventTypeEnum.BattleFinished,
+            ]);
+            expect(battle.status.value).toBe(BattleStatusEnum.Finished);
+        });
+
+        it("restore treats active participants as disconnected until they send a move", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+                timeouts(30, 600),
+            );
+
+            domain.restore(at(1_000));
+            domain.move(move(B), at(2_000));
+            domain.tick(at(31_000), 0.05);
+
+            expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
+            expect(battle.participant(B)!.isActive()).toBe(true);
+            expect(battle.participant(B)!.connected).toBe(true);
         });
     });
 

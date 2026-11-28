@@ -12,7 +12,7 @@ import {ValidationError} from "@shared/errors";
  * Участник входит сразу: появляется на минимальной дистанции от остальных,
  * с начальными жизнями и неуязвимостью spawnInvulnerability.
  * Выбывший или ушедший участник может вернуться — он появляется заново, как новый;
- * вход уже активного — без изменений.
+ * вход уже активного только отмечает, что он на связи.
  */
 export class BattleJoinOperation {
     constructor(
@@ -31,6 +31,8 @@ export class BattleJoinOperation {
         const existing = entity.participant(profileId);
 
         if (existing?.isActive()) {
+            existing.seen(now);
+
             return [];
         }
 
@@ -39,6 +41,8 @@ export class BattleJoinOperation {
             profileId,
             new Date(now.getTime() + this.spawnInvulnerability * 1000),
         );
+
+        participant.seen(now);
 
         if (existing) {
             entity.replaceInactiveParticipant(participant);

@@ -14,6 +14,7 @@ import BattleMoveUseCase from "../application/use-cases/engine/battle-move";
 import BattleLeaveUseCase from "../application/use-cases/engine/battle-leave";
 import BattleDisconnectUseCase from "../application/use-cases/engine/battle-disconnect";
 import BattleTickUseCase from "../application/use-cases/engine/battle-tick";
+import BattleRestoreUseCase from "../application/use-cases/engine/battle-restore";
 
 import GrpcService from "../infrastructure/grpc/service";
 import grpcConfig from "../infrastructure/grpc/grpc.config";
@@ -106,6 +107,8 @@ function buildApplication() {
 
     const battleTickUseCase = new BattleTickUseCase(battleStateStore, battleServiceConfig.persistInterval);
 
+    const battleRestoreUseCase = new BattleRestoreUseCase(battleStateStore);
+
     const engineMetrics = new EngineMetrics();
 
     const engineStreamContainer = new EngineStreamContainer(messageLogger, engineMetrics);
@@ -189,6 +192,7 @@ function buildApplication() {
         messageService,
         cacheService,
         elasticService,
+        battleRestoreUseCase,
     );
 }
 

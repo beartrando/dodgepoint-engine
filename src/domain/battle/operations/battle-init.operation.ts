@@ -38,7 +38,10 @@ export class BattleInitOperation {
         entity.finishedAt = null;
 
         for (const profileId of entity.playerIds.value) {
-            entity.addParticipant(this.participantFactory.create(entity, profileId));
+            const participant = this.participantFactory.create(entity, profileId);
+
+            participant.seen(now);
+            entity.addParticipant(participant);
         }
 
         entity.start();

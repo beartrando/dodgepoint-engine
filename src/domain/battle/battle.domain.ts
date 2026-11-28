@@ -87,6 +87,8 @@ export const buildBattleOperations = (
             {
                 maxSpeed: config.participant.maxSpeed,
                 invulnerability: config.participant.invulnerability,
+                disconnectTimeout: config.participant.disconnectTimeout,
+                idleTimeout: config.participant.idleTimeout,
             },
         ),
     };
@@ -132,8 +134,22 @@ export class BattleDomain {
         return this.operations.leave.execute(this.entity, leave, now);
     }
 
-    disconnect(disconnect: BattleDisconnect): BattleEntity {
-        return this.operations.disconnect.execute(this.entity, disconnect);
+    disconnect(disconnect: BattleDisconnect, now: Date): BattleEntity {
+        return this.operations.disconnect.execute(this.entity, disconnect, now);
+    }
+
+    /**
+     * Битва восстановлена после перезапуска engine: о соединениях участников
+     * ничего не известно, поэтому все активные считаются потерявшими связь с now.
+     * Кто на связи, восстановит её первым же управляющим пакетом; остальные
+     * выйдут по disconnectTimeout. Участникам без отметки lastSeenAt (снимок
+     * старого формата) отсчёт замирания начинается с now.
+     */
+    restore(now: Date): void {
+        for (const participant of this.entity.activeParticipants()) {
+            participant.lastSeenAt ??= now;
+            participant.disconnect(now);
+        }
     }
 
     tick(now: Date, dt: number): BattleEvent[] {

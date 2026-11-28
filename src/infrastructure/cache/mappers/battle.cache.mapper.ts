@@ -38,6 +38,8 @@ type ParticipantCache = {
     id: string;
     state: string;
     connected: boolean;
+    disconnectedAt?: string | null;
+    lastSeenAt?: string | null;
     position: Vec2Cache;
     velocity: Vec2Cache;
     radius: number;
@@ -106,6 +108,8 @@ export class BattleCacheMapper {
                 id: p.id.value,
                 state: p.state,
                 connected: p.connected,
+                disconnectedAt: p.disconnectedAt?.toISOString() ?? null,
+                lastSeenAt: p.lastSeenAt?.toISOString() ?? null,
                 position: vec(p.position),
                 velocity: vec(p.velocity),
                 radius: p.radius.value,
@@ -170,6 +174,8 @@ export class BattleCacheMapper {
                 id: new ProfileId(p.id),
                 state: p.state as ParticipantStateEnum,
                 connected: p.connected,
+                disconnectedAt: date(p.disconnectedAt ?? null),
+                lastSeenAt: date(p.lastSeenAt ?? null),
                 position: toVec(p.position),
                 velocity: toVec(p.velocity),
                 radius: new Radius(p.radius),

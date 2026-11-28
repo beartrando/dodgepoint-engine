@@ -6,6 +6,7 @@ import MessageService from "../infrastructure/message/service";
 import StateStoreService from "../infrastructure/state-store/service";
 import CacheService from "../infrastructure/cache/service";
 import BattleTicker from "../infrastructure/battle/ticker";
+import BattleRestoreUseCase from "./use-cases/engine/battle-restore";
 
 export class Application {
     constructor(
@@ -16,6 +17,7 @@ export class Application {
         private readonly messageService: MessageService,
         private readonly cacheService: CacheService,
         private readonly elasticService: ElasticService,
+        private readonly battleRestoreUseCase: BattleRestoreUseCase,
     ) {
     }
 
@@ -36,6 +38,13 @@ export class Application {
             await this.jobService.start();
             await this.cacheService.start();
             await this.stateStoreService.start();
+
+            const restored = await this.battleRestoreUseCase.execute(new Date());
+
+            if (restored) {
+                logger.info({restored}, "♻️ Battles restored from cache");
+            }
+
             await this.grpcService.start();
             this.battleTicker.start();
 

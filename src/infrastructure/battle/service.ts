@@ -144,7 +144,7 @@ export class BattleService {
     async disconnect(battleDisconnect: BattleDisconnect): Promise<void> {
         void this.messageLogger.logIn(BATTLE_DISCONNECT_PATH, BattleDisconnectProtoMapper.toProto(battleDisconnect));
 
-        await this.battleDisconnectUseCase.execute(battleDisconnect);
+        await this.battleDisconnectUseCase.execute(battleDisconnect, new Date());
     }
 
     /**

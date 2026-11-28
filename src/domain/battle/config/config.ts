@@ -62,6 +62,10 @@ export const domainBattleConfig = {
         spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 0),
         /** Минимальная дистанция между участниками при появлении. */
         spawnMinDistance: env("BATTLE_PARTICIPANT_SPAWN_MIN_DISTANCE", 400),
+        /** Сколько секунд участник может быть без связи, прежде чем выйдет из битвы. */
+        disconnectTimeout: env("BATTLE_PARTICIPANT_DISCONNECT_TIMEOUT", 30),
+        /** Сколько секунд участник может не присылать управляющих пакетов, прежде чем выйдет из битвы. */
+        idleTimeout: env("BATTLE_PARTICIPANT_IDLE_TIMEOUT", 120),
         /** Оружие, которое участник получает при создании битвы. */
         defaultWeapon: WeaponKindEnum.Basic,
     },

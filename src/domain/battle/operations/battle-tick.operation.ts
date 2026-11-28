@@ -13,12 +13,18 @@ import PickupSpawner from "../services/pickup-spawner";
 export type BattleTickConfig = {
     maxSpeed: number;
     invulnerability: number;
+    /** Сколько секунд участник может быть без связи, прежде чем выйдет из битвы. */
+    disconnectTimeout: number;
+    /** Сколько секунд участник может не присылать управляющих пакетов, прежде чем выйдет из битвы. */
+    idleTimeout: number;
 };
 
 /**
  * Один шаг симуляции мира на dt секунд в момент now.
  *
  * Порядок:
+ *  0. Выход участников, которые без связи дольше disconnectTimeout
+ *     или замерли (нет управляющих пакетов) дольше idleTimeout.
  *  1. Истечение намерений.
  *  2. Применение намерений: скорость, прицел, смена цели.
  *  3. Перемещение участников с ограничением картой.
@@ -44,6 +50,19 @@ export class BattleTickOperation {
     execute(entity: BattleEntity, now: Date, dt: number): BattleEvent[] {
         if (!this.statusStartedRule.calculate(entity)) {
             return [];
+        }
+
+        // 0. Потерявшие связь и замершие
+        const leftEvents: BattleEvent[] = [];
+
+        for (const participant of entity.activeParticipants()) {
+            if (
+                participant.isDisconnectedFor(now, this.config.disconnectTimeout)
+                || participant.isIdleFor(now, this.config.idleTimeout)
+            ) {
+                participant.leave();
+                leftEvents.push({type: BattleEventTypeEnum.ParticipantLeft, profileId: participant.id});
+            }
         }
 
         const active = entity.activeParticipants();
@@ -103,7 +122,10 @@ export class BattleTickOperation {
         }
 
         // 6. Столкновения
-        const events = this.collisionResolver.resolve(entity, now, this.config.invulnerability);
+        const events: BattleEvent[] = [
+            ...leftEvents,
+            ...this.collisionResolver.resolve(entity, now, this.config.invulnerability),
+        ];
 
         // 7. Цели, бонусы, завершение
         this.targetSelector.ensureTargets(entity);
