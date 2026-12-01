@@ -58,8 +58,8 @@ export const domainBattleConfig = {
         startLives: env("BATTLE_PARTICIPANT_START_LIVES", 5),
         /** Неуязвимость после попадания, с. */
         invulnerability: env("BATTLE_PARTICIPANT_INVULNERABILITY", 0),
-        /** Неуязвимость участника, добавленного в идущую битву, с. */
-        spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 0),
+        /** Неуязвимость участника при входе в битву (старт битвы или добор в идущую), с. */
+        spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 5),
         /** Минимальная дистанция между участниками при появлении. */
         spawnMinDistance: env("BATTLE_PARTICIPANT_SPAWN_MIN_DISTANCE", 400),
         /** Сколько секунд участник может быть без связи, прежде чем выйдет из битвы. */

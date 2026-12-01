@@ -11,7 +11,8 @@ import {DomainBattleConfig} from "../config/config";
 /**
  * Создание мира битвы из MATCHED и немедленный старт: matchmaking присылает
  * битву, когда в ней набралось достаточно участников, подтверждение не требуется.
- * Участники получают оружие и жизни и расставляются на карте, назначаются
+ * Участники получают оружие, жизни и неуязвимость spawnInvulnerability,
+ * расставляются на карте, назначаются
  * начальные цели, планируется появление бонусов.
  */
 export class BattleInitOperation {
@@ -37,8 +38,10 @@ export class BattleInitOperation {
         entity.createdAt = now;
         entity.finishedAt = null;
 
+        const invulnerableUntil = new Date(now.getTime() + this.config.participant.spawnInvulnerability * 1000);
+
         for (const profileId of entity.playerIds.value) {
-            const participant = this.participantFactory.create(entity, profileId);
+            const participant = this.participantFactory.create(entity, profileId, invulnerableUntil);
 
             participant.seen(now);
             entity.addParticipant(participant);

@@ -42,6 +42,7 @@ const P = (x: number, y: number): Vec2 => new Vec2(x + OFFSET, y + OFFSET);
 const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig => ({
     ...domainBattleConfig,
     arena: {width: ARENA, height: ARENA},
+    participant: {...domainBattleConfig.participant, spawnInvulnerability: 0},
     pickup: {...domainBattleConfig.pickup, spawnInterval: 0, targetMax: 0},
     ...overrides,
 });
@@ -165,6 +166,36 @@ describe("BattleDomain", () => {
             expect(c.isActive()).toBe(true);
             expect(c.targetId).not.toBeNull();
             expect(c.isInvulnerable(at(1000))).toBe(false);
+        });
+
+        it("gives participants spawn invulnerability at battle start", () => {
+            const battle = BattleEntity.create({
+                id: BATTLE_ID,
+                playerIds: new BattlePlayerIds([A, B]),
+                status: new BattleStatus(BattleStatusEnum.Matched),
+            });
+
+            BattleDomain.of(battle, operations(combatConfig({spawnInvulnerability: 5}))).init(T0);
+
+            for (const participant of battle.participants) {
+                expect(participant.invulnerableUntil).toEqual(at(5000));
+                expect(participant.isInvulnerable(at(4999))).toBe(true);
+                expect(participant.isInvulnerable(at(5000))).toBe(false);
+            }
+        });
+
+        it("gives a joined participant spawn invulnerability", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]],
+                operations(combatConfig({spawnInvulnerability: 5})),
+            );
+
+            domain.join(C, at(1000));
+
+            const c = battle.participant(C)!;
+
+            expect(c.isInvulnerable(at(5999))).toBe(true);
+            expect(c.isInvulnerable(at(6000))).toBe(false);
         });
 
         it("join is idempotent for an active participant", () => {
