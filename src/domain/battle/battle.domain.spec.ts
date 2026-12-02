@@ -30,6 +30,18 @@ const at = (ms: number): Date => new Date(T0.getTime() + ms);
 /** Источник случайности, который всегда возвращает 0.5. */
 const fixedRandom: RandomSource = {next: () => 0.5};
 
+/** Детерминированный псевдослучайный источник (LCG) — для подбора точек появления. */
+const seededRandom = (seed: number): RandomSource => {
+    let state = seed >>> 0;
+
+    return {
+        next: () => {
+            state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+            return state / 2 ** 32;
+        },
+    };
+};
+
 /**
  * Арена круглая. Тесты расставляют участников в координатах 0..2000; чтобы все такие
  * точки были внутри круга, тестовая арена — 6000 × 6000 (центр (3000, 3000), радиус 3000),
@@ -166,6 +178,64 @@ describe("BattleDomain", () => {
             expect(c.isActive()).toBe(true);
             expect(c.targetId).not.toBeNull();
             expect(c.isInvulnerable(at(1000))).toBe(false);
+        });
+
+        it("joins a fourth participant into a running battle of three", () => {
+            const cfg = config();
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)], [C, new Vec2(1500, 100)]],
+                buildBattleOperations(cfg, new SpawnPointResolver(seededRandom(7))),
+            );
+            const D = new ProfileId("d");
+
+            const events = domain.join(D, at(1000));
+
+            expect(events.map(e => e.type)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            expect(battle.activeParticipants()).toHaveLength(4);
+
+            const d = battle.participant(D)!;
+
+            for (const other of [A, B, C]) {
+                expect(battle.participant(other)!.position.distanceTo(d.position))
+                    .toBeGreaterThanOrEqual(cfg.participant.spawnMinDistance);
+            }
+
+            for (const participant of battle.activeParticipants()) {
+                expect(participant.targetId).not.toBeNull();
+                expect(participant.targetId!.equals(participant.id)).toBe(false);
+                expect(battle.participant(participant.targetId!)!.isActive()).toBe(true);
+            }
+        });
+
+        it("fills the default 2000×2000 arena up to 20 participants", () => {
+            const battle = BattleEntity.create({
+                id: BATTLE_ID,
+                playerIds: new BattlePlayerIds([A, B]),
+                status: new BattleStatus(BattleStatusEnum.Matched),
+            });
+            const domain = BattleDomain.of(battle, buildBattleOperations(
+                config({arena: {width: 2000, height: 2000}}),
+                new SpawnPointResolver(seededRandom(42)),
+            ));
+
+            domain.init(T0);
+
+            for (let i = 3; i <= 20; i++) {
+                expect(domain.join(new ProfileId(`p${i}`), at(i * 100)).map(e => e.type))
+                    .toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            }
+
+            expect(battle.map.width).toBe(2000);
+            expect(battle.activeParticipants()).toHaveLength(20);
+
+            const positions = new Set(battle.participants.map(p => `${p.position.x}:${p.position.y}`));
+
+            expect(positions.size).toBe(20);
+
+            for (const participant of battle.activeParticipants()) {
+                expect(battle.map.contains(participant.position)).toBe(true);
+                expect(battle.participant(participant.targetId!)!.isActive()).toBe(true);
+            }
         });
 
         it("gives participants spawn invulnerability at battle start", () => {
