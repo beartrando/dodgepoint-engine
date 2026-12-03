@@ -8,7 +8,7 @@ import PickupId from "../value-objects/pickup-id.vo";
  */
 export type BattleEvent =
     | { type: BattleEventTypeEnum.BattleStarted }
-    | { type: BattleEventTypeEnum.BattleFinished; winnerId: ProfileId | null }
+    | { type: BattleEventTypeEnum.BattleFinished }
     | { type: BattleEventTypeEnum.BattleCancelled }
     | { type: BattleEventTypeEnum.ParticipantJoined; profileId: ProfileId }
     | { type: BattleEventTypeEnum.ParticipantHit; profileId: ProfileId; ownerId: ProfileId; livesLeft: number }

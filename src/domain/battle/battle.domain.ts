@@ -6,7 +6,8 @@ import BattleEvent from "./events/battle-event";
 import BattleEventTypeEnum from "./enums/battle-event-type.enum";
 
 import BattleInitOperation from "./operations/battle-init.operation";
-import BattleJoinOperation from "./operations/battle-join.operation";
+import BattleJoinOperation, {BattleJoinOutcome} from "./operations/battle-join.operation";
+import BattleAdmitOperation from "./operations/battle-admit.operation";
 import BattleMoveOperation from "./operations/battle-move.operation";
 import BattleLeaveOperation from "./operations/battle-leave.operation";
 import BattleDisconnectOperation from "./operations/battle-disconnect.operation";
@@ -27,6 +28,7 @@ import ShootingService from "./services/shooting.service";
 import CollisionResolver from "./services/collision-resolver";
 import PickupSpawner from "./services/pickup-spawner";
 import ParticipantFactory from "./services/participant-factory";
+import PendingDeparture from "./services/pending-departure";
 import ProfileId from "../profile/value-objects/profile-id.vo";
 import {mathRandomSource} from "./services/random-source";
 
@@ -35,6 +37,7 @@ import domainBattleConfig, {DomainBattleConfig} from "./config/config";
 /** Набор операций домена битвы, собранный по конфигу. */
 export type BattleOperations = {
     init: BattleInitOperation;
+    admit: BattleAdmitOperation;
     join: BattleJoinOperation;
     move: BattleMoveOperation;
     leave: BattleLeaveOperation;
@@ -51,15 +54,15 @@ export const buildBattleOperations = (
     const targetSelector = new TargetSelector();
     const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup);
     const participantFactory = new ParticipantFactory(spawnPointResolver, config);
+    const pendingDeparture = new PendingDeparture(participantFactory);
 
     return {
         init: new BattleInitOperation(
             new BattleStatusMatchedRule(),
-            participantFactory,
-            targetSelector,
             pickupSpawner,
             config,
         ),
+        admit: new BattleAdmitOperation(statusStartedRule),
         join: new BattleJoinOperation(
             statusStartedRule,
             participantFactory,
@@ -74,6 +77,7 @@ export const buildBattleOperations = (
         leave: new BattleLeaveOperation(
             targetSelector,
             finishRule,
+            pendingDeparture,
         ),
         disconnect: new BattleDisconnectOperation(),
         tick: new BattleTickOperation(
@@ -84,11 +88,13 @@ export const buildBattleOperations = (
             new ShootingService(new TrajectoryFactory()),
             new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule()),
             pickupSpawner,
+            pendingDeparture,
             {
                 maxSpeed: config.participant.maxSpeed,
                 invulnerability: config.participant.invulnerability,
                 disconnectTimeout: config.participant.disconnectTimeout,
                 idleTimeout: config.participant.idleTimeout,
+                startTimeout: config.participant.startTimeout,
             },
         ),
     };
@@ -115,13 +121,18 @@ export class BattleDomain {
         return new BattleDomain(entity, operations);
     }
 
-    /** Создать мир и сразу запустить битву. */
-    init(now: Date): BattleEvent[] {
-        return this.operations.init.execute(this.entity, now);
+    /** Создать мир и сразу запустить битву; joined — принятые из matchmaking игроки. */
+    init(joined: ProfileId[], now: Date): BattleEvent[] {
+        return this.operations.init.execute(this.entity, joined, now);
     }
 
-    /** Добавить участника в идущую битву. */
-    join(profileId: ProfileId, now: Date): BattleEvent[] {
+    /** Принять игроков, добранных matchmaking'ом в идущую битву. */
+    admit(profileIds: ProfileId[], now: Date): void {
+        this.operations.admit.execute(this.entity, profileIds, now);
+    }
+
+    /** Игрок подключился (BattleStart): принятый появляется на поле. */
+    join(profileId: ProfileId, now: Date): BattleJoinOutcome {
         return this.operations.join.execute(this.entity, profileId, now);
     }
 
@@ -143,12 +154,17 @@ export class BattleDomain {
      * ничего не известно, поэтому все активные считаются потерявшими связь с now.
      * Кто на связи, восстановит её первым же управляющим пакетом; остальные
      * выйдут по disconnectTimeout. Участникам без отметки lastSeenAt (снимок
-     * старого формата) отсчёт замирания начинается с now.
+     * старого формата) отсчёт замирания начинается с now. Ожидающим подключения
+     * отсчёт startTimeout начинается заново.
      */
     restore(now: Date): void {
         for (const participant of this.entity.activeParticipants()) {
             participant.lastSeenAt ??= now;
             participant.disconnect(now);
+        }
+
+        for (const pending of this.entity.pending) {
+            pending.admittedAt = now;
         }
     }
 

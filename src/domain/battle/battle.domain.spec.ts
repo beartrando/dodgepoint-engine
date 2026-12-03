@@ -116,7 +116,11 @@ const startedBattle = (
     });
     const domain = BattleDomain.of(battle, ops);
 
-    domain.init(T0);
+    domain.init(positions.map(([id]) => id), T0);
+
+    for (const [id] of positions) {
+        domain.join(id, T0);
+    }
 
     for (const [id, position] of positions) {
         battle.participant(id)!.position = position.add(new Vec2(OFFSET, OFFSET));
@@ -131,21 +135,37 @@ const startedBattle = (
     return {battle, domain};
 };
 
+/** Добор: matchmaking принял игрока, игрок подключился (BattleStart). */
+const admitAndJoin = (domain: BattleDomain, id: ProfileId, now: Date) => {
+    domain.admit([id], now);
+
+    return domain.join(id, now);
+};
+
+const joinedTypes = (outcome: { events: Array<{ type: BattleEventTypeEnum }> }) => outcome.events.map(e => e.type);
+
 describe("BattleDomain", () => {
-    describe("init / join", () => {
-        it("creates participants and starts the battle immediately", () => {
+    describe("init / admit / join", () => {
+        it("starts the battle at once; matched players wait until they connect", () => {
             const battle = BattleEntity.create({
                 id: BATTLE_ID,
                 playerIds: new BattlePlayerIds([A, B]),
                 status: new BattleStatus(BattleStatusEnum.Matched),
             });
+            const domain = BattleDomain.of(battle, operations());
 
-            const events = BattleDomain.of(battle, operations()).init(T0);
+            const events = domain.init([A, B], T0);
 
             expect(events.map(e => e.type)).toEqual([BattleEventTypeEnum.BattleStarted]);
             expect(battle.status.value).toBe(BattleStatusEnum.Started);
-            expect(battle.participants).toHaveLength(2);
             expect(battle.createdAt).toEqual(T0);
+            expect(battle.participants).toHaveLength(0);
+            expect(battle.pending.map(p => p.id.value)).toEqual(["a", "b"]);
+
+            expect(joinedTypes(domain.join(A, at(10)))).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            expect(joinedTypes(domain.join(B, at(20)))).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+
+            expect(battle.pending).toHaveLength(0);
             expect(battle.participant(A)!.targetId?.value).toBe("b");
             expect(battle.participant(B)!.targetId?.value).toBe("a");
 
@@ -162,22 +182,42 @@ describe("BattleDomain", () => {
             expect(battle.activeParticipants()).toHaveLength(3);
         });
 
-        it("joins a participant into a running battle without invulnerability", () => {
-            const {battle, domain} = startedBattle(
-                [[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]],
-                operations(combatConfig({spawnInvulnerability: 0})),
-            );
+        it("rejects BattleStart of a player the battle has not admitted", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
 
-            const events = domain.join(C, at(1000));
+            expect(domain.join(C, at(10))).toEqual({accepted: false, events: []});
+            expect(battle.participant(C)).toBeNull();
+        });
 
-            expect(events.map(e => e.type)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+        it("an admitted player is not on the field until BattleStart", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
+
+            domain.admit([C], at(1000));
+
+            expect(battle.participant(C)).toBeNull();
+            expect(battle.isPending(C)).toBe(true);
             expect(battle.playerIds.includes(C)).toBe(true);
+
+            const outcome = domain.join(C, at(2000));
+
+            expect(outcome.accepted).toBe(true);
+            expect(joinedTypes(outcome)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            expect(battle.isPending(C)).toBe(false);
 
             const c = battle.participant(C)!;
 
             expect(c.isActive()).toBe(true);
             expect(c.targetId).not.toBeNull();
-            expect(c.isInvulnerable(at(1000))).toBe(false);
+            expect(c.isInvulnerable(at(2000))).toBe(false);
+        });
+
+        it("admit does not touch an active participant", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
+
+            domain.admit([A], at(10));
+
+            expect(battle.isPending(A)).toBe(false);
+            expect(battle.participant(A)!.isActive()).toBe(true);
         });
 
         it("joins a fourth participant into a running battle of three", () => {
@@ -188,9 +228,7 @@ describe("BattleDomain", () => {
             );
             const D = new ProfileId("d");
 
-            const events = domain.join(D, at(1000));
-
-            expect(events.map(e => e.type)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            expect(joinedTypes(admitAndJoin(domain, D, at(1000)))).toEqual([BattleEventTypeEnum.ParticipantJoined]);
             expect(battle.activeParticipants()).toHaveLength(4);
 
             const d = battle.participant(D)!;
@@ -218,10 +256,12 @@ describe("BattleDomain", () => {
                 new SpawnPointResolver(seededRandom(42)),
             ));
 
-            domain.init(T0);
+            domain.init([A, B], T0);
+            domain.join(A, T0);
+            domain.join(B, T0);
 
             for (let i = 3; i <= 20; i++) {
-                expect(domain.join(new ProfileId(`p${i}`), at(i * 100)).map(e => e.type))
+                expect(joinedTypes(admitAndJoin(domain, new ProfileId(`p${i}`), at(i * 100))))
                     .toEqual([BattleEventTypeEnum.ParticipantJoined]);
             }
 
@@ -238,28 +278,13 @@ describe("BattleDomain", () => {
             }
         });
 
-        it("gives participants spawn invulnerability at battle start", () => {
-            const battle = BattleEntity.create({
-                id: BATTLE_ID,
-                playerIds: new BattlePlayerIds([A, B]),
-                status: new BattleStatus(BattleStatusEnum.Matched),
-            });
-
-            BattleDomain.of(battle, operations(combatConfig({spawnInvulnerability: 5}))).init(T0);
-
-            for (const participant of battle.participants) {
-                expect(participant.invulnerableUntil).toEqual(at(5000));
-                expect(participant.isInvulnerable(at(4999))).toBe(true);
-                expect(participant.isInvulnerable(at(5000))).toBe(false);
-            }
-        });
-
-        it("gives a joined participant spawn invulnerability", () => {
+        it("gives a participant spawn invulnerability from the moment it connects", () => {
             const {battle, domain} = startedBattle(
                 [[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]],
                 operations(combatConfig({spawnInvulnerability: 5})),
             );
 
+            domain.admit([C], at(500));
             domain.join(C, at(1000));
 
             const c = battle.participant(C)!;
@@ -268,25 +293,29 @@ describe("BattleDomain", () => {
             expect(c.isInvulnerable(at(6000))).toBe(false);
         });
 
-        it("join is idempotent for an active participant", () => {
+        it("BattleStart of an active participant is accepted without changes", () => {
             const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
 
-            expect(domain.join(A, at(10))).toEqual([]);
+            expect(domain.join(A, at(10))).toEqual({accepted: true, events: []});
             expect(battle.participants).toHaveLength(2);
         });
 
-        it("a participant who left returns as a fresh one", () => {
+        it("a participant who left returns as a fresh one; until it connects the old record is hidden", () => {
             const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)], [C, new Vec2(900, 100)]]);
 
             domain.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: C}), at(20));
-            const events = domain.join(C, at(30));
+            domain.admit([C], at(25));
 
+            expect(battle.visibleParticipants().map(p => p.id.value)).toEqual(["a", "b"]);
+
+            const outcome = domain.join(C, at(30));
             const c = battle.participant(C)!;
 
-            expect(events.map(e => e.type)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
+            expect(joinedTypes(outcome)).toEqual([BattleEventTypeEnum.ParticipantJoined]);
             expect(c.isActive()).toBe(true);
             expect(c.lives.value).toBe(domainBattleConfig.participant.startLives);
             expect(battle.participants.filter(p => p.id.equals(C))).toHaveLength(1);
+            expect(battle.visibleParticipants()).toHaveLength(3);
         });
 
         it("an eliminated participant returns with start lives", () => {
@@ -301,13 +330,98 @@ describe("BattleDomain", () => {
 
             expect(battle.participant(B)!.state).toBe(ParticipantStateEnum.Eliminated);
 
-            domain.join(B, at(3100));
+            admitAndJoin(domain, B, at(3100));
 
             const returned = battle.participant(B)!;
 
             expect(returned.isActive()).toBe(true);
             expect(returned.lives.value).toBe(domainBattleConfig.participant.startLives);
             expect(returned.targetId).not.toBeNull();
+        });
+    });
+
+    describe("players who do not connect", () => {
+        const startTimeout = (seconds: number): BattleOperations => {
+            const base = config();
+
+            return operations({...base, participant: {...base.participant, startTimeout: seconds}});
+        };
+
+        it("an admitted player who does not connect within startTimeout leaves and frees the slot", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]], startTimeout(30));
+
+            domain.admit([C], at(1000));
+            domain.tick(at(30_999), 0.05);
+
+            expect(battle.isPending(C)).toBe(true);
+
+            const events = domain.tick(at(31_000), 0.05);
+
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: C});
+            expect(battle.isPending(C)).toBe(false);
+            // Запись LEFT: по ней matchmaking освобождает место.
+            expect(battle.participant(C)!.state).toBe(ParticipantStateEnum.Left);
+            expect(battle.status.value).toBe(BattleStatusEnum.Started);
+            expect(domain.join(C, at(32_000)).accepted).toBe(false);
+        });
+
+        it("a returning player who does not connect keeps its old record, which becomes visible again", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)], [C, new Vec2(900, 100)]],
+                startTimeout(30),
+            );
+
+            domain.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: C}), at(10));
+            domain.admit([C], at(20));
+            domain.tick(at(30_020), 0.05);
+
+            expect(battle.participants.filter(p => p.id.equals(C))).toHaveLength(1);
+            expect(battle.visibleParticipants().map(p => p.id.value)).toContain("c");
+        });
+
+        it("the battle waits for admitted players and finishes when none of them connected", () => {
+            const battle = BattleEntity.create({
+                id: BATTLE_ID,
+                playerIds: new BattlePlayerIds([A, B]),
+                status: new BattleStatus(BattleStatusEnum.Matched),
+            });
+            const domain = BattleDomain.of(battle, startTimeout(30));
+
+            domain.init([A, B], T0);
+
+            expect(domain.tick(at(29_000), 0.05)).toEqual([]);
+            expect(battle.status.value).toBe(BattleStatusEnum.Started);
+
+            const events = domain.tick(at(30_000), 0.05);
+
+            expect(events.map(e => e.type)).toEqual([
+                BattleEventTypeEnum.ParticipantLeft,
+                BattleEventTypeEnum.ParticipantLeft,
+                BattleEventTypeEnum.BattleFinished,
+            ]);
+            expect(battle.status.value).toBe(BattleStatusEnum.Finished);
+        });
+
+        it("leave of an admitted player frees the slot", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
+
+            domain.admit([C], at(10));
+
+            const events = domain.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: C}), at(20));
+
+            expect(events).toEqual([{type: BattleEventTypeEnum.ParticipantLeft, profileId: C}]);
+            expect(battle.isPending(C)).toBe(false);
+            expect(battle.participant(C)!.state).toBe(ParticipantStateEnum.Left);
+        });
+
+        it("restore restarts the startTimeout of admitted players", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]], startTimeout(30));
+
+            domain.admit([C], at(0));
+            domain.restore(at(25_000));
+            domain.tick(at(40_000), 0.05);
+
+            expect(battle.isPending(C)).toBe(true);
         });
     });
 
@@ -498,7 +612,6 @@ describe("BattleDomain", () => {
             expect(events.map(e => e.type)).toContain(BattleEventTypeEnum.ParticipantEliminated);
             expect(events.map(e => e.type)).not.toContain(BattleEventTypeEnum.BattleFinished);
             expect(battle.status.value).toBe(BattleStatusEnum.Started);
-            expect(battle.winnerId).toBeNull();
         });
 
         it("finishes without a winner when the last participants are eliminated at once", () => {
@@ -512,8 +625,7 @@ describe("BattleDomain", () => {
             const events = domain.tick(at(100), 0.1);
 
             expect(battle.activeParticipants()).toHaveLength(0);
-            expect(events).toContainEqual({type: BattleEventTypeEnum.BattleFinished, winnerId: null});
-            expect(battle.winnerId).toBeNull();
+            expect(events).toContainEqual({type: BattleEventTypeEnum.BattleFinished});
         });
     });
 
@@ -533,7 +645,6 @@ describe("BattleDomain", () => {
                 BattleEventTypeEnum.BattleFinished,
             ]);
             expect(battle.status.value).toBe(BattleStatusEnum.Finished);
-            expect(battle.winnerId).toBeNull();
             expect(battle.finishedAt).toEqual(at(600));
         });
 
@@ -637,7 +748,7 @@ describe("BattleDomain", () => {
 
             disconnect(domain, A, T0);
 
-            expect(domain.join(A, at(10_000))).toEqual([]);
+            expect(domain.join(A, at(10_000))).toEqual({accepted: true, events: []});
 
             domain.tick(at(40_000), 0.05);
 

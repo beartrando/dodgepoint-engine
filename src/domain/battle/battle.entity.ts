@@ -11,15 +11,25 @@ import ProjectileId from "./value-objects/projectile-id.vo";
 import PickupId from "./value-objects/pickup-id.vo";
 import domainBattleConfig from "./config/config";
 
+/**
+ * Игрок, принятый из matchmaking, но ещё не подключившийся (BattleStart):
+ * на поле его нет, место в битве за ним.
+ */
+export type PendingParticipant = {
+    id: ProfileId;
+    /** Когда принят; не подключился за startTimeout — выходит из битвы. */
+    admittedAt: Date;
+};
+
 export type BattleEntityProps = {
     id: BattleId;
     playerIds: BattlePlayerIds;
     status?: BattleStatus;
     map?: BattleMap;
     participants?: ParticipantEntity[];
+    pending?: PendingParticipant[];
     projectiles?: ProjectileEntity[];
     pickups?: PickupEntity[];
-    winnerId?: ProfileId | null;
     createdAt?: Date;
     finishedAt?: Date | null;
     sequence?: number;
@@ -39,10 +49,10 @@ const TERMINAL_STATUSES = [
  *
  * Инварианты:
  *  - участник с данным ProfileId в битве один;
+ *  - ожидающий подключения (pending) не бывает активным участником;
  *  - все объекты находятся в пределах карты;
  *  - шаг симуляции и намерения обрабатываются только в STARTED;
- *  - finishedAt задан тогда и только тогда, когда статус терминальный;
- *  - winnerId задан только в FINISHED (на бесконечной арене победителя нет — пусто).
+ *  - finishedAt задан тогда и только тогда, когда статус терминальный.
  */
 export class BattleEntity {
     constructor(
@@ -51,9 +61,10 @@ export class BattleEntity {
         public status: BattleStatus,
         public map: BattleMap,
         public participants: ParticipantEntity[],
+        /** Приняты из matchmaking, ждут своего BattleStart. */
+        public pending: PendingParticipant[],
         public projectiles: ProjectileEntity[],
         public pickups: PickupEntity[],
-        public winnerId: ProfileId | null,
         public createdAt: Date,
         public finishedAt: Date | null,
         /** Счётчик для идентификаторов снарядов и бонусов внутри битвы. */
@@ -74,9 +85,9 @@ export class BattleEntity {
             props.status ?? new BattleStatus(BattleStatusEnum.Created),
             props.map ?? BattleMap.create(domainBattleConfig.arena.width, domainBattleConfig.arena.height),
             props.participants ?? [],
+            props.pending ?? [],
             props.projectiles ?? [],
             props.pickups ?? [],
-            props.winnerId ?? null,
             props.createdAt ?? new Date(),
             props.finishedAt ?? null,
             props.sequence ?? 0,
@@ -100,10 +111,10 @@ export class BattleEntity {
         return this;
     }
 
-    finish(now: Date, winnerId: ProfileId | null = null): BattleEntity {
+    finish(now: Date): BattleEntity {
         this.status = BattleStatus.create(BattleStatusEnum.Finished);
-        this.winnerId = winnerId;
         this.finishedAt = now;
+        this.pending = [];
         this.projectiles = [];
         this.nextPickupAt = null;
 
@@ -112,8 +123,8 @@ export class BattleEntity {
 
     cancel(now: Date): BattleEntity {
         this.status = BattleStatus.create(BattleStatusEnum.Cancelled);
-        this.winnerId = null;
         this.finishedAt = now;
+        this.pending = [];
         this.projectiles = [];
         this.nextPickupAt = null;
 
@@ -126,6 +137,32 @@ export class BattleEntity {
 
     activeParticipants(): ParticipantEntity[] {
         return this.participants.filter(p => p.isActive());
+    }
+
+    isPending(profileId: ProfileId): boolean {
+        return this.pending.some(p => p.id.equals(profileId));
+    }
+
+    /** Принять игрока: место за ним, на поле он появится после BattleStart. */
+    admit(profileId: ProfileId, now: Date): void {
+        const pending = this.pending.find(p => p.id.equals(profileId));
+
+        if (pending) {
+            pending.admittedAt = now;
+            return;
+        }
+
+        this.pending.push({id: profileId, admittedAt: now});
+        this.playerIds = this.playerIds.with(profileId);
+    }
+
+    removePending(profileId: ProfileId): void {
+        this.pending = this.pending.filter(p => !p.id.equals(profileId));
+    }
+
+    /** Участники, видимые в снимке: ожидающие подключения не показываются. */
+    visibleParticipants(): ParticipantEntity[] {
+        return this.participants.filter(p => !this.isPending(p.id));
     }
 
     addParticipant(participant: ParticipantEntity): void {

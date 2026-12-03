@@ -5,14 +5,20 @@ import BattleEventTypeEnum from "../enums/battle-event-type.enum";
 import BattleStatusStartedRule from "../rules/battle-status-started.rule";
 import ParticipantFactory from "../services/participant-factory";
 import TargetSelector from "../services/target-selector";
-import {ValidationError} from "@shared/errors";
+
+/** Итог подключения: принят ли игрок и что произошло в битве. */
+export type BattleJoinOutcome = {
+    accepted: boolean;
+    events: BattleEvent[];
+};
 
 /**
- * Добавление участника в идущую битву (добор matchmaking'ом на освободившееся место).
- * Участник входит сразу: появляется на минимальной дистанции от остальных,
- * с начальными жизнями и неуязвимостью spawnInvulnerability.
- * Выбывший или ушедший участник может вернуться — он появляется заново, как новый;
- * вход уже активного только отмечает, что он на связи.
+ * Игрок подключился к битве (BattleStart через streaming).
+ *  - Ожидающий (принятый из matchmaking) появляется на поле: на минимальной
+ *    дистанции от остальных, с начальными жизнями и неуязвимостью spawnInvulnerability.
+ *    Выбывший или ушедший возвращается как новый участник.
+ *  - Уже активный (переподключение) только отмечается на связи.
+ *  - Остальным отказ: engine их не принимал — клиент повторит позже.
  */
 export class BattleJoinOperation {
     constructor(
@@ -23,9 +29,9 @@ export class BattleJoinOperation {
     ) {
     }
 
-    execute(entity: BattleEntity, profileId: ProfileId, now: Date): BattleEvent[] {
+    execute(entity: BattleEntity, profileId: ProfileId, now: Date): BattleJoinOutcome {
         if (!this.statusStartedRule.calculate(entity)) {
-            throw new ValidationError("Cannot join battle: battle is not started");
+            return {accepted: false, events: []};
         }
 
         const existing = entity.participant(profileId);
@@ -33,7 +39,11 @@ export class BattleJoinOperation {
         if (existing?.isActive()) {
             existing.seen(now);
 
-            return [];
+            return {accepted: true, events: []};
+        }
+
+        if (!entity.isPending(profileId)) {
+            return {accepted: false, events: []};
         }
 
         const participant = this.participantFactory.create(
@@ -43,6 +53,7 @@ export class BattleJoinOperation {
         );
 
         participant.seen(now);
+        entity.removePending(profileId);
 
         if (existing) {
             entity.replaceInactiveParticipant(participant);
@@ -52,7 +63,7 @@ export class BattleJoinOperation {
 
         this.targetSelector.ensureTargets(entity);
 
-        return [{type: BattleEventTypeEnum.ParticipantJoined, profileId}];
+        return {accepted: true, events: [{type: BattleEventTypeEnum.ParticipantJoined, profileId}]};
     }
 }
 

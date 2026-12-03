@@ -80,9 +80,10 @@ export interface BattleCacheObject {
     status: string;
     map: { width: number; height: number };
     participants: ParticipantCache[];
+    /** Нет в снимках старого формата. */
+    pending?: Array<{ id: string; admittedAt: string }>;
     projectiles: ProjectileCache[];
     pickups: PickupCache[];
-    winnerId: string | null;
     createdAt: string;
     finishedAt: string | null;
     sequence: number;
@@ -131,6 +132,7 @@ export class BattleCacheMapper {
                     }
                     : null,
             })),
+            pending: battle.pending.map(p => ({id: p.id.value, admittedAt: p.admittedAt.toISOString()})),
             projectiles: battle.projectiles.map(p => ({
                 id: p.id.value,
                 ownerId: p.ownerId.value,
@@ -154,7 +156,6 @@ export class BattleCacheMapper {
                 position: vec(p.position),
                 radius: p.radius.value,
             })),
-            winnerId: battle.winnerId?.value ?? null,
             createdAt: battle.createdAt.toISOString(),
             finishedAt: battle.finishedAt?.toISOString() ?? null,
             sequence: battle.sequence,
@@ -197,6 +198,7 @@ export class BattleCacheMapper {
                     })
                     : null,
             })),
+            pending: (battle.pending ?? []).map(p => ({id: new ProfileId(p.id), admittedAt: new Date(p.admittedAt)})),
             projectiles: battle.projectiles.map(p => ProjectileEntity.create({
                 id: new ProjectileId(p.id),
                 ownerId: new ProfileId(p.ownerId),
@@ -220,7 +222,6 @@ export class BattleCacheMapper {
                 position: toVec(p.position),
                 radius: new Radius(p.radius),
             })),
-            winnerId: battle.winnerId ? new ProfileId(battle.winnerId) : null,
             createdAt: new Date(battle.createdAt),
             finishedAt: date(battle.finishedAt),
             sequence: battle.sequence,

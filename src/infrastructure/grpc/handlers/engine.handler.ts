@@ -3,16 +3,11 @@ import * as emptyProto from '../../../contracts/proto/common/empty';
 import logger from "@shared/logger";
 import {injectTraceparent, runWithTraceparent} from "@shared/otel";
 import type {MessageLogger} from "@shared/persistent-logger";
-import BattleEntity from "../../../domain/battle/battle.entity";
-import BattleProtoMapper from "../mappers/battle.proto.mapper";
 import BattleMoveProtoMapper from "../mappers/battle-move.proto.mapper";
 import BattleLeaveProtoMapper from "../mappers/battle-leave.proto.mapper";
 import EngineStream from "../types/engine.stream";
 import EngineStreamContainer from "../streams/engine.stream.container";
 import BattleService from "../../battle/service";
-import * as battleProto from '../../../contracts/proto/battle';
-import * as grpc from "@grpc/grpc-js";
-import callbackError from "./callback.error";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import BattleDisconnectProtoMapper from "../mappers/battle-disconnect.proto.mapper";
@@ -28,24 +23,6 @@ export class EngineHandler {
     ) {
     }
 
-    /** Добор участника в идущую битву (вызывает orchestration). */
-    async join(
-        call: grpc.ServerUnaryCall<engineProto.BattleJoinRequest, battleProto.BattleResponse>,
-        callback: grpc.sendUnaryData<battleProto.BattleResponse>,
-    ) {
-        try {
-            const battle = await this.battleService.join(
-                new BattleId(call.request.battleId),
-                new ProfileId(call.request.profileId),
-            );
-
-            callback(null, battleProto.BattleResponse.create({battle}));
-        } catch (err) {
-            logger.error({err}, "engine join failed");
-            callbackError(callback, err);
-        }
-    }
-
     async battleChannel(call: EngineStream) {
 
         logger.log('>>> BATTLE CHANNEL RPC RECEIVED');
@@ -57,15 +34,26 @@ export class EngineHandler {
             call.on("data", async (event: engineProto.BattleRequest) => {
                 await runWithTraceparent(event.traceparent, async () => {
                     try {
-                        if (event.create) {
+                        if (event.start) {
+                            // Игрок подключился: принятый из matchmaking появляется на поле.
+                            // Ответ — только в этот stream: streaming передаст его игроку.
                             void this.messageLogger?.logIn(
                                 BATTLE_CHANNEL_PATH,
-                                event.create,
+                                event.start,
                             );
-                            const battleEntity: BattleEntity = BattleProtoMapper.toDomain(event.create);
-                            await this.battleService.create(battleEntity);
-                        } else if (event.start) {
-                            // Подтверждение старта больше не требуется: битва стартует при создании.
+                            const accepted = await this.battleService.join(
+                                new BattleId(event.start.battleId),
+                                new ProfileId(event.start.profileId),
+                            );
+
+                            call.write(engineProto.BattleResponse.create({
+                                start: engineProto.BattleStartResult.create({
+                                    battleId: event.start.battleId,
+                                    profileId: event.start.profileId,
+                                    accepted,
+                                }),
+                                traceparent: injectTraceparent(),
+                            }));
                         } else if (event.move) {
                             // Управляющие пакеты идут непрерывно — в persistent-logger не пишутся.
                             const battleMove = BattleMoveProtoMapper.toDomain(event.move);

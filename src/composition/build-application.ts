@@ -9,7 +9,7 @@ import LivezUseCase from "../application/use-cases/health/livez";
 import ReadyzUseCase from "../application/use-cases/health/readyz";
 import StatusUseCase from "../application/use-cases/health/status";
 
-import BattleCreateUseCase from "../application/use-cases/engine/battle-init";
+import BattleMatchedUseCase from "../application/use-cases/engine/battle-init";
 import BattleMoveUseCase from "../application/use-cases/engine/battle-move";
 import BattleLeaveUseCase from "../application/use-cases/engine/battle-leave";
 import BattleDisconnectUseCase from "../application/use-cases/engine/battle-disconnect";
@@ -95,7 +95,7 @@ function buildApplication() {
 
     // Battle use cases
 
-    const battleCreateUseCase = new BattleCreateUseCase(battleStateStore);
+    const battleMatchedUseCase = new BattleMatchedUseCase(battleStateStore);
 
     const battleMoveUseCase = new BattleMoveUseCase(battleStateStore);
 
@@ -114,7 +114,7 @@ function buildApplication() {
     const engineStreamContainer = new EngineStreamContainer(messageLogger, engineMetrics);
 
     const battleService = new BattleService(
-        battleCreateUseCase,
+        battleMatchedUseCase,
         battleJoinUseCase,
         battleMoveUseCase,
         battleLeaveUseCase,
@@ -126,7 +126,9 @@ function buildApplication() {
         messageProducersConfig.battleStarted,
         messageProducersConfig.battleUpdated,
         messageProducersConfig.battleTerminated,
+        messageProducersConfig.battleProperties,
         battleServiceConfig.updatedHeartbeat,
+        battleServiceConfig.propertiesInterval,
     );
 
     // Цикл симуляции

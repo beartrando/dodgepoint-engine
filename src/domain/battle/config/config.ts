@@ -66,6 +66,11 @@ export const domainBattleConfig = {
         disconnectTimeout: env("BATTLE_PARTICIPANT_DISCONNECT_TIMEOUT", 30),
         /** Сколько секунд участник может не присылать управляющих пакетов, прежде чем выйдет из битвы. */
         idleTimeout: env("BATTLE_PARTICIPANT_IDLE_TIMEOUT", 120),
+        /**
+         * Сколько секунд игрок, принятый из matchmaking, может не подключаться
+         * (BattleStart), прежде чем выйдет из битвы и освободит место.
+         */
+        startTimeout: env("BATTLE_PARTICIPANT_START_TIMEOUT", 30),
         /** Оружие, которое участник получает при создании битвы. */
         defaultWeapon: WeaponKindEnum.Basic,
     },

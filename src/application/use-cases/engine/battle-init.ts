@@ -1,34 +1,65 @@
 import BattleEntity from "../../../domain/battle/battle.entity";
 import BattleDomain from "../../../domain/battle/battle.domain";
+import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
+import BattlePlayerIds from "../../../domain/battle/value-objects/battle-player-ids.vo";
+import BattleStatus from "../../../domain/battle/value-objects/battle-status.vo";
+import BattleStatusEnum from "../../../domain/battle/enums/battle-status.enum";
+import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import CachedIdStateStoreInterface
     from "../../../infrastructure/state-store/interfaces/cached-id-state-store.interface";
-import logger from "@shared/logger";
 import BattleResult from "./battle-result";
 
+export type BattleMatched = {
+    battleId: BattleId;
+    /** Все, кто входил в битву, по данным matchmaking. */
+    playerIds: ProfileId[];
+    createdAt: Date;
+    /** Кого принять: при старте — всех, кто в битве, при доборе — нового игрока. */
+    joined: ProfileId[];
+};
+
+export type BattleMatchedResult = BattleResult & {
+    /** Битва создана этим сообщением. */
+    created: boolean;
+};
+
 /**
- * Создание и немедленный старт битвы по результату matchmaking.
- * Повторное создание возвращает существующую битву без событий.
+ * Сообщение matchmaking.matched. Битвы ещё нет — она создаётся и сразу стартует
+ * (порядок сообщений старта и добора не гарантирован, поэтому так же поступает
+ * и сообщение добора); есть — игроки принимаются в неё. На поле игрок
+ * появляется после своего BattleStart.
  */
-export class BattleCreateUseCase {
+export class BattleMatchedUseCase {
     constructor(
         private readonly battleStateStore: CachedIdStateStoreInterface<BattleEntity>,
     ) {
     }
 
-    async execute(battle: BattleEntity, now: Date): Promise<BattleResult> {
-        const existing = await this.battleStateStore.get(battle.id);
+    async execute(matched: BattleMatched, now: Date): Promise<BattleMatchedResult> {
+        const existing = await this.battleStateStore.get(matched.battleId);
 
         if (existing) {
-            logger.warn(`battle ${battle.id.value} already exists`);
-            return {battle: existing, events: []};
+            if (!existing.isTerminal()) {
+                BattleDomain.of(existing).admit(matched.joined, now);
+                await this.battleStateStore.set(existing);
+            }
+
+            return {battle: existing, events: [], created: false};
         }
 
-        const events = BattleDomain.of(battle).init(now);
+        const battle = BattleEntity.create({
+            id: matched.battleId,
+            playerIds: new BattlePlayerIds(matched.playerIds.length ? matched.playerIds : matched.joined),
+            status: new BattleStatus(BattleStatusEnum.Matched),
+            createdAt: matched.createdAt,
+        });
+
+        const events = BattleDomain.of(battle).init(matched.joined, now);
 
         await this.battleStateStore.set(battle);
 
-        return {battle, events};
+        return {battle, events, created: true};
     }
 }
 
-export default BattleCreateUseCase;
+export default BattleMatchedUseCase;

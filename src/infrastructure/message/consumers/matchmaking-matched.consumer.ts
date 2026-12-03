@@ -1,32 +1,38 @@
-import * as battleProto from "../../../contracts/proto/battle";
-import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
+import * as matchmakingProto from "../../../contracts/proto/matchmaking";
 import logger from "@shared/logger";
 import UseCaseInterface from "../interfaces/use-case.interface";
 import BattleService from "../../battle/service";
+import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
+import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 
-export class MatchmakingMatchedConsumer implements UseCaseInterface<battleProto.BattleObject> {
+/** matchmaking.matched: старт битвы или добор игроков в идущую. */
+export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingProto.BattleMatched> {
     constructor(
         private readonly battleService: BattleService,
     ) {
     }
 
-    async execute(topic: string, partition: number, message: battleProto.BattleObject): Promise<void> {
-        logger.log(message);
+    async execute(topic: string, partition: number, message: matchmakingProto.BattleMatched): Promise<void> {
+        const battle = message.battle;
+
         try {
-            if (!message.id) {
+            if (!battle?.id || !message.joinedPlayerIds?.length) {
                 return;
             }
-            const battle = BattleProtoMapper.toDomain(message);
-            // logger.log(battle);
-            await this.battleService.create(battle);
+
+            await this.battleService.matched({
+                battleId: new BattleId(battle.id),
+                playerIds: (battle.playerIds ?? []).map(id => new ProfileId(id)),
+                createdAt: battle.createdAt ? new Date(battle.createdAt) : new Date(),
+                joined: message.joinedPlayerIds.map(id => new ProfileId(id)),
+            });
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {
-                rawValue: message.id,
+                rawValue: battle?.id,
                 error,
             });
         }
     }
-
 }
 
 export default MatchmakingMatchedConsumer;

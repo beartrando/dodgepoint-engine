@@ -7,7 +7,7 @@ import BattleProtoMapper from "../grpc/mappers/battle.proto.mapper";
 import BattleLeaveProtoMapper from "../grpc/mappers/battle-leave.proto.mapper";
 import BattleDisconnectProtoMapper from "../grpc/mappers/battle-disconnect.proto.mapper";
 
-import BattleCreateUseCase from "../../application/use-cases/engine/battle-init";
+import BattleMatchedUseCase, {BattleMatched} from "../../application/use-cases/engine/battle-init";
 import BattleJoinUseCase from "../../application/use-cases/engine/battle-join";
 import BattleMoveUseCase from "../../application/use-cases/engine/battle-move";
 import BattleLeaveUseCase from "../../application/use-cases/engine/battle-leave";
@@ -15,7 +15,6 @@ import BattleDisconnectUseCase from "../../application/use-cases/engine/battle-d
 import BattleTickUseCase from "../../application/use-cases/engine/battle-tick";
 import BattleResult from "../../application/use-cases/engine/battle-result";
 
-import BattleEntity from "../../domain/battle/battle.entity";
 import BattleId from "../../domain/battle/value-objects/battle-id.vo";
 import ProfileId from "../../domain/profile/value-objects/profile-id.vo";
 import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
@@ -46,6 +45,8 @@ type PublishOptions = {
     log: boolean;
     /** Номер шага симуляции для BattleObject.tick (только для снимков шага). */
     tick?: number;
+    /** Публиковать свойства в engine.battle_properties, даже если интервал не прошёл. */
+    properties?: boolean;
 };
 
 /**
@@ -56,13 +57,15 @@ type PublishOptions = {
  *  - состояние арены рассылается в BattleChannel на каждом шаге симуляции;
  *  - engine.battle_updated — на события жизненного цикла и раз в updatedHeartbeat
  *    секунд для идущей битвы (чтобы сервис battle не счёл её зависшей);
- *  - engine.battle_terminated — при завершении или отмене битвы.
+ *  - engine.battle_terminated — при завершении или отмене битвы;
+ *  - engine.battle_properties — свойства битвы (BattleProperties) раз в
+ *    propertiesInterval секунд, при создании и при завершении битвы.
  * Выход и выбывание участника публикуются в engine.battle_updated — по ним
  * matchmaking видит освободившееся место и добирает игрока.
  */
 export class BattleService {
     constructor(
-        private readonly battleCreateUseCase: BattleCreateUseCase,
+        private readonly battleMatchedUseCase: BattleMatchedUseCase,
         private readonly battleJoinUseCase: BattleJoinUseCase,
         private readonly battleMoveUseCase: BattleMoveUseCase,
         private readonly battleLeaveUseCase: BattleLeaveUseCase,
@@ -74,9 +77,14 @@ export class BattleService {
         private readonly topicBattleStarted: string,
         private readonly topicBattleUpdated: string,
         private readonly topicBattleTerminated: string,
+        private readonly topicBattleProperties: string,
         private readonly updatedHeartbeat: number,
+        private readonly propertiesInterval: number,
     ) {
     }
+
+    /** Когда свойства битвы последний раз публиковались в engine.battle_properties, мс. */
+    private readonly lastPropertiesAt = new Map<string, number>();
 
     /** Когда битва последний раз публиковалась в engine.battle_updated, мс. */
     private readonly lastUpdatedAt = new Map<string, number>();
@@ -84,36 +92,52 @@ export class BattleService {
     /** Номер последнего шага симуляции битвы (BattleObject.tick). */
     private readonly ticks = new Map<string, number>();
 
-    async create(battle: BattleEntity): Promise<void> {
+    /**
+     * matchmaking.matched: создание битвы (старт) или приём добранных игроков.
+     * На поле игроки появятся после своего BattleStart.
+     */
+    async matched(matched: BattleMatched): Promise<void> {
         const now = new Date();
+        const request = {
+            battleId: matched.battleId.value,
+            joinedPlayerIds: matched.joined.map(id => id.value),
+        };
 
-        void this.messageLogger.logIn(BATTLE_CREATE_PATH, BattleProtoMapper.toProto(battle, now));
+        void this.messageLogger.logIn(BATTLE_CREATE_PATH, request);
 
-        const result = await this.battleCreateUseCase.execute(battle, now);
+        const result = await this.battleMatchedUseCase.execute(matched, now);
 
-        if (!result.events.length) {
-            return;
+        if (result.created) {
+            const battleObject = BattleProtoMapper.toProto(result.battle, now);
+
+            void this.messageLogger.logOut(BATTLE_CREATE_PATH, battleObject);
+            this.jobService.enqueue(this.topicBattleStarted, battleObject);
         }
 
-        const battleObject = BattleProtoMapper.toProto(result.battle, now);
-
-        void this.messageLogger.logOut(BATTLE_CREATE_PATH, battleObject);
-
-        this.jobService.enqueue(this.topicBattleStarted, battleObject);
-        this.publish(result, {updated: true, log: false});
+        this.publish(result, {updated: true, log: false, properties: true});
     }
 
-    /** Добор участника в идущую битву. Возвращает состояние битвы для ответа Join. */
-    async join(battleId: BattleId, profileId: ProfileId): Promise<engineProto.BattleResponse["battle"]> {
+    /**
+     * Игрок подключился к битве (BattleStart).
+     * @returns false — engine игрока не принимал или битвы нет: клиент повторит позже.
+     */
+    async join(battleId: BattleId, profileId: ProfileId): Promise<boolean> {
         void this.messageLogger.logIn(BATTLE_JOIN_PATH, {battleId: battleId.value, profileId: profileId.value});
 
         const result = await this.battleJoinUseCase.execute(battleId, profileId, new Date());
 
-        const battleObject = this.publish(result, {updated: result.events.length > 0, log: true});
+        if (!result) {
+            void this.messageLogger.logOut(BATTLE_JOIN_PATH, {battleId: battleId.value, accepted: false});
+            return false;
+        }
 
-        void this.messageLogger.logOut(BATTLE_JOIN_PATH, battleObject);
+        if (result.events.length) {
+            const battleObject = this.publish(result, {updated: true, log: true});
 
-        return battleObject;
+            void this.messageLogger.logOut(BATTLE_JOIN_PATH, battleObject);
+        }
+
+        return result.accepted;
     }
 
     /**
@@ -136,7 +160,7 @@ export class BattleService {
             return;
         }
 
-        const battleObject = this.publish(result, {updated: true, log: true});
+        const battleObject = this.publish(result, {updated: result.events.length > 0, log: true});
 
         void this.messageLogger.logOut(BATTLE_LEAVE_PATH, battleObject);
     }
@@ -179,16 +203,27 @@ export class BattleService {
             battleObject.tick = options.tick;
         }
 
+        const battleId = result.battle.id.value;
+        const nowMs = Date.now();
+
         if (options.updated) {
             this.jobService.enqueue(this.topicBattleUpdated, battleObject);
-            this.lastUpdatedAt.set(result.battle.id.value, Date.now());
+            this.lastUpdatedAt.set(battleId, nowMs);
+        }
+
+        const propertiesDue = nowMs - (this.lastPropertiesAt.get(battleId) ?? 0) >= this.propertiesInterval * 1000;
+
+        if (options.properties || propertiesDue || result.battle.isTerminal()) {
+            this.jobService.enqueue(this.topicBattleProperties, BattleProtoMapper.toProperties(result.battle));
+            this.lastPropertiesAt.set(battleId, nowMs);
         }
 
         this.broadcast(battleObject, options.log);
 
         if (result.battle.isTerminal()) {
-            this.lastUpdatedAt.delete(result.battle.id.value);
-            this.ticks.delete(result.battle.id.value);
+            this.lastUpdatedAt.delete(battleId);
+            this.lastPropertiesAt.delete(battleId);
+            this.ticks.delete(battleId);
             this.terminated(result.battle.id);
         }
 

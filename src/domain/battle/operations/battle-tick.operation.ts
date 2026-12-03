@@ -9,6 +9,7 @@ import TargetSelector from "../services/target-selector";
 import ShootingService from "../services/shooting.service";
 import CollisionResolver from "../services/collision-resolver";
 import PickupSpawner from "../services/pickup-spawner";
+import PendingDeparture from "../services/pending-departure";
 
 export type BattleTickConfig = {
     maxSpeed: number;
@@ -17,6 +18,8 @@ export type BattleTickConfig = {
     disconnectTimeout: number;
     /** Сколько секунд участник может не присылать управляющих пакетов, прежде чем выйдет из битвы. */
     idleTimeout: number;
+    /** Сколько секунд принятый игрок может не подключаться (BattleStart), прежде чем выйдет из битвы. */
+    startTimeout: number;
 };
 
 /**
@@ -24,7 +27,8 @@ export type BattleTickConfig = {
  *
  * Порядок:
  *  0. Выход участников, которые без связи дольше disconnectTimeout
- *     или замерли (нет управляющих пакетов) дольше idleTimeout.
+ *     или замерли (нет управляющих пакетов) дольше idleTimeout, и принятых
+ *     игроков, не подключившихся за startTimeout.
  *  1. Истечение намерений.
  *  2. Применение намерений: скорость, прицел, смена цели.
  *  3. Перемещение участников с ограничением картой.
@@ -43,6 +47,7 @@ export class BattleTickOperation {
         private readonly shootingService: ShootingService,
         private readonly collisionResolver: CollisionResolver,
         private readonly pickupSpawner: PickupSpawner,
+        private readonly pendingDeparture: PendingDeparture,
         private readonly config: BattleTickConfig,
     ) {
     }
@@ -62,6 +67,12 @@ export class BattleTickOperation {
             ) {
                 participant.leave();
                 leftEvents.push({type: BattleEventTypeEnum.ParticipantLeft, profileId: participant.id});
+            }
+        }
+
+        for (const pending of [...entity.pending]) {
+            if (now.getTime() - pending.admittedAt.getTime() >= this.config.startTimeout * 1000) {
+                leftEvents.push(this.pendingDeparture.depart(entity, pending.id));
             }
         }
 
@@ -136,7 +147,7 @@ export class BattleTickOperation {
 
         if (this.finishRule.calculate(entity)) {
             entity.finish(now);
-            events.push({type: BattleEventTypeEnum.BattleFinished, winnerId: null});
+            events.push({type: BattleEventTypeEnum.BattleFinished});
         }
 
         return events;

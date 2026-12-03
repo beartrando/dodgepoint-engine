@@ -50,7 +50,6 @@ export class GrpcService {
     private registerEngineService() {
         this.server.addService(engineProto.EngineService, {
             battleChannel: this.engineHandler.battleChannel.bind(this.engineHandler),
-            join: this.engineHandler.join.bind(this.engineHandler),
         });
     }
 

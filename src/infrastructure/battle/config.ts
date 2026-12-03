@@ -13,6 +13,11 @@ export const battleServiceConfig = {
      * поэтому писать его 20 раз в секунду незачем.
      */
     persistInterval: Number(process.env.BATTLE_PERSIST_INTERVAL ?? 1),
+    /**
+     * Как часто, с, свойства идущей битвы (BattleProperties) публикуются
+     * в engine.battle_properties. По ним сервис battle отдаёт свойства клиентам.
+     */
+    propertiesInterval: Number(process.env.BATTLE_PROPERTIES_INTERVAL ?? 1),
 };
 
 export default battleServiceConfig;
