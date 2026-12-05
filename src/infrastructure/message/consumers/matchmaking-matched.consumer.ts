@@ -23,6 +23,7 @@ export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingP
             await this.battleService.matched({
                 battleId: new BattleId(battle.id),
                 playerIds: (battle.playerIds ?? []).map(id => new ProfileId(id)),
+                botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
                 createdAt: battle.createdAt ? new Date(battle.createdAt) : new Date(),
                 joined: message.joinedPlayerIds.map(id => new ProfileId(id)),
             });

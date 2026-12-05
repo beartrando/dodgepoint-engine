@@ -77,6 +77,8 @@ type PickupCache = {
 export interface BattleCacheObject {
     id: string;
     playerIds: string[];
+    /** Нет в снимках старого формата. */
+    botIds?: string[];
     status: string;
     map: { width: number; height: number };
     participants: ParticipantCache[];
@@ -103,6 +105,7 @@ export class BattleCacheMapper {
         return {
             id: battle.id.value,
             playerIds: battle.playerIds.value.map(id => id.value),
+            botIds: battle.botIds.map(id => id.value),
             status: StatusMapper.toPersistence(battle.status),
             map: {width: battle.map.width, height: battle.map.height},
             participants: battle.participants.map(p => ({
@@ -169,6 +172,7 @@ export class BattleCacheMapper {
         return BattleEntity.create({
             id: new BattleId(battle.id),
             playerIds: new BattlePlayerIds(battle.playerIds.map(id => new ProfileId(id))),
+            botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
             status: StatusMapper.toDomain(battle.status),
             map: BattleMap.create(battle.map.width, battle.map.height),
             participants: battle.participants.map(p => ParticipantEntity.create({

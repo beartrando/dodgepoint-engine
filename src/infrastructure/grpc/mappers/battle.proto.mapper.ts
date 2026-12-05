@@ -45,12 +45,14 @@ export class BattleProtoMapper {
         });
     }
 
-    /** Свойства битвы для engine.battle_properties. Боты заполняются в DODGEPOINT-10. */
+    /** Свойства битвы для engine.battle_properties. */
     static toProperties(battle: BattleEntity): battleProto.BattleProperties {
         return battleProto.BattleProperties.create({
             id: battle.id.value,
             status: BattleStatusProtoMapper.toProto(battle.status),
             playerIds: battle.playerIds.value.map(id => id.value),
+            botIds: battle.botIds.map(id => id.value),
+            activePlayerIds: battle.activePlayerIds().map(id => id.value),
             map: battleProto.BattleMap.create({
                 width: battle.map.width,
                 height: battle.map.height,

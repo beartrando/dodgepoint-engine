@@ -24,6 +24,7 @@ export type PendingParticipant = {
 export type BattleEntityProps = {
     id: BattleId;
     playerIds: BattlePlayerIds;
+    botIds?: ProfileId[];
     status?: BattleStatus;
     map?: BattleMap;
     participants?: ParticipantEntity[];
@@ -58,6 +59,8 @@ export class BattleEntity {
     constructor(
         readonly id: BattleId,
         public playerIds: BattlePlayerIds,
+        /** Боты, когда-либо входившие в битву (по данным matchmaking). */
+        public botIds: ProfileId[],
         public status: BattleStatus,
         public map: BattleMap,
         public participants: ParticipantEntity[],
@@ -82,6 +85,7 @@ export class BattleEntity {
         return new BattleEntity(
             props.id,
             props.playerIds,
+            props.botIds ?? [],
             props.status ?? new BattleStatus(BattleStatusEnum.Created),
             props.map ?? BattleMap.create(domainBattleConfig.arena.width, domainBattleConfig.arena.height),
             props.participants ?? [],
@@ -137,6 +141,31 @@ export class BattleEntity {
 
     activeParticipants(): ParticipantEntity[] {
         return this.participants.filter(p => p.isActive());
+    }
+
+    /**
+     * Кто сейчас в битве: активные участники и принятые, но ещё не подключившиеся.
+     * Вышедшие и выбывшие (если не приняты заново) не входят.
+     */
+    activePlayerIds(): ProfileId[] {
+        const ids = this.activeParticipants().map(p => p.id);
+
+        for (const pending of this.pending) {
+            if (!ids.some(id => id.equals(pending.id))) {
+                ids.push(pending.id);
+            }
+        }
+
+        return ids;
+    }
+
+    /** Дописать ботов (matchmaking.matched): список только растёт. */
+    addBots(botIds: ProfileId[]): void {
+        for (const botId of botIds) {
+            if (!this.botIds.some(id => id.equals(botId))) {
+                this.botIds.push(botId);
+            }
+        }
     }
 
     isPending(profileId: ProfileId): boolean {

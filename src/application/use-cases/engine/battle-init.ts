@@ -13,6 +13,8 @@ export type BattleMatched = {
     battleId: BattleId;
     /** Все, кто входил в битву, по данным matchmaking. */
     playerIds: ProfileId[];
+    /** Боты битвы по данным matchmaking (все, кто когда-либо входил). */
+    botIds: ProfileId[];
     createdAt: Date;
     /** Кого принять: при старте — всех, кто в битве, при доборе — нового игрока. */
     joined: ProfileId[];
@@ -40,6 +42,8 @@ export class BattleMatchedUseCase {
 
         if (existing) {
             if (!existing.isTerminal()) {
+                // Порядок сообщений старта и добора не гарантирован: боты объединяются.
+                existing.addBots(matched.botIds);
                 BattleDomain.of(existing).admit(matched.joined, now);
                 await this.battleStateStore.set(existing);
             }
@@ -50,6 +54,7 @@ export class BattleMatchedUseCase {
         const battle = BattleEntity.create({
             id: matched.battleId,
             playerIds: new BattlePlayerIds(matched.playerIds.length ? matched.playerIds : matched.joined),
+            botIds: [...matched.botIds],
             status: new BattleStatus(BattleStatusEnum.Matched),
             createdAt: matched.createdAt,
         });
