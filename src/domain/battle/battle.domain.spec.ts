@@ -434,7 +434,7 @@ describe("BattleDomain", () => {
             domain.tick(at(50), 0.05);
             const afterFirst = battle.participant(A)!.position.x;
 
-            expect(afterFirst).toBeCloseTo(P(500, 0).x + 260 * 0.05);
+            expect(afterFirst).toBeCloseTo(P(500, 0).x + domainBattleConfig.participant.maxSpeed * 0.05);
 
             // Намерение действует 100 мс; после истечения движение прекращается.
             domain.tick(at(150), 0.05);

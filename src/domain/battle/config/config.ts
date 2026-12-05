@@ -51,7 +51,7 @@ export const domainBattleConfig = {
 
     participant: {
         /** Максимальная скорость, ед/с. */
-        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 260),
+        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 130),
         /** Хитбокс участника. */
         radius: env("BATTLE_PARTICIPANT_RADIUS", 18),
         /** Жизни на старте. */
@@ -77,9 +77,9 @@ export const domainBattleConfig = {
 
     weapons: {
         [WeaponKindEnum.Basic]: {
-            autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.24),
-            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.08),
-            projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 620),
+            autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.48),
+            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.16),
+            projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 260),
             projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 2.5),
             projectileRadius: env("BATTLE_WEAPON_BASIC_PROJECTILE_RADIUS", 5),
             maxAimOffset: env("BATTLE_WEAPON_BASIC_MAX_AIM_OFFSET", 160),
