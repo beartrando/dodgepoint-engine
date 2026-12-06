@@ -19,6 +19,7 @@ export class BattleMoveProtoMapper {
                 switchTarget: TargetSwitchProtoMapper.toProto(move.switchTarget),
                 fire: move.fire,
             }),
+            seq: move.seq,
         });
     }
 
@@ -33,6 +34,7 @@ export class BattleMoveProtoMapper {
             aim: new AimVector(aim.x, aim.y),
             switchTarget: TargetSwitchProtoMapper.toDomain(intent?.switchTarget),
             fire: intent?.fire ?? false,
+            seq: move.seq ?? 0,
         });
     }
 }

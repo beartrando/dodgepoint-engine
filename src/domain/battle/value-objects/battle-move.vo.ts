@@ -11,6 +11,8 @@ export type MoveProps = {
     aim: AimVector;
     switchTarget: TargetSwitchEnum;
     fire: boolean;
+    /** Номер пакета от клиента (BattleMove.seq); 0 — не нумерован. */
+    seq?: number;
 };
 
 /**
@@ -25,6 +27,7 @@ export class BattleMove {
         public readonly aim: AimVector,
         public readonly switchTarget: TargetSwitchEnum,
         public readonly fire: boolean,
+        public readonly seq: number,
     ) {
     }
 
@@ -36,6 +39,7 @@ export class BattleMove {
             props.aim,
             props.switchTarget,
             props.fire,
+            props.seq ?? 0,
         );
     }
 }

@@ -13,6 +13,8 @@ import PendingDeparture from "../services/pending-departure";
 
 export type BattleTickConfig = {
     maxSpeed: number;
+    /** Торможение без ввода, ед/с²: maxSpeed / время остановки; 0 — мгновенно. */
+    deceleration: number;
     invulnerability: number;
     /** Сколько секунд участник может быть без связи, прежде чем выйдет из битвы. */
     disconnectTimeout: number;
@@ -83,7 +85,7 @@ export class BattleTickOperation {
         for (const participant of active) {
             participant.expireIntent(now);
 
-            const actions = participant.applyIntent(this.config.maxSpeed);
+            const actions = participant.applyIntent(this.config.maxSpeed, dt, this.config.deceleration);
 
             if (actions.switchTarget !== TargetSwitchEnum.None) {
                 participant.selectTarget(

@@ -91,6 +91,9 @@ export const buildBattleOperations = (
             pendingDeparture,
             {
                 maxSpeed: config.participant.maxSpeed,
+                deceleration: config.participant.stopTime > 0
+                    ? config.participant.maxSpeed / config.participant.stopTime
+                    : 0,
                 invulnerability: config.participant.invulnerability,
                 disconnectTimeout: config.participant.disconnectTimeout,
                 idleTimeout: config.participant.idleTimeout,

@@ -27,6 +27,7 @@ export class BattleProtoMapper {
                 weapon: WeaponKindProtoMapper.toProto(p.weapon.kind),
                 targetId: p.targetId?.value ?? "",
                 aim: battleProto.Vec2.create({x: p.aim.x, y: p.aim.y}),
+                lastIntentSeq: p.lastIntentSeq,
             })),
             projectiles: battle.projectiles.map(p => battleProto.BattleProjectile.create({
                 id: p.id.value,

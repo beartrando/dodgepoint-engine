@@ -28,6 +28,8 @@ export type ParticipantEntityProps = {
     disconnectedAt?: Date | null;
     /** Когда от участника последний раз был сигнал (вход, управляющий пакет); null — неизвестно. */
     lastSeenAt?: Date | null;
+    /** Номер последнего принятого управляющего пакета (BattleMove.seq); 0 — не было. */
+    lastIntentSeq?: number;
 };
 
 /** Дискретные действия намерения, которые нужно исполнить на текущем шаге. */
@@ -62,6 +64,12 @@ export class ParticipantEntity {
         public intent: Intent | null,
         public disconnectedAt: Date | null,
         public lastSeenAt: Date | null,
+        /**
+         * Номер последнего принятого управляющего пакета (BattleMove.seq), уходит в снимок
+         * (BattleParticipant.last_intent_seq). Последний, а не максимальный: после
+         * переподключения клиента номер может уменьшиться. 0 — пакетов не было.
+         */
+        public lastIntentSeq: number,
     ) {
     }
 
@@ -83,6 +91,7 @@ export class ParticipantEntity {
             props.intent ?? null,
             props.connected === false ? props.disconnectedAt ?? null : null,
             props.lastSeenAt ?? null,
+            props.lastIntentSeq ?? 0,
         );
     }
 
@@ -95,31 +104,44 @@ export class ParticipantEntity {
      * текущего (fire, смена цели) переносятся в новое — иначе пакет без действий,
      * пришедший до шага симуляции, затёр бы выстрел из предыдущего пакета.
      */
-    acceptIntent(intent: Intent): void {
+    acceptIntent(intent: Intent, seq: number = 0): void {
         this.intent = intent.withPendingActionsOf(this.intent);
+
+        if (seq > 0) {
+            this.lastIntentSeq = seq;
+        }
     }
 
-    /** Снять намерение, если его срок истёк: участник бездействует. */
+    /**
+     * Снять намерение, если его срок истёк: участник бездействует и плавно
+     * останавливается (applyIntent). Выбывание, выход и потеря связи останавливают сразу.
+     */
     expireIntent(now: Date): void {
         if (this.intent && this.intent.isExpired(now)) {
-            this.clearIntent();
+            this.intent = null;
         }
     }
 
     /**
      * Применить активное намерение: скорость и прицел.
+     * Разгон и смена направления — мгновенно (скорость = move × maxSpeed).
+     * Остановка — плавно (DODGEPOINT-15): если двигаться не нужно (намерения нет,
+     * истекло или пустое — сигнал остановки), скорость гасится на deceleration ед/с
+     * за секунду, пока не станет 0. deceleration ≤ 0 — мгновенная остановка.
      * Возвращает дискретные действия, которые нужно исполнить на этом шаге;
      * после этого они из намерения убираются.
      */
-    applyIntent(maxSpeed: number): ParticipantActions {
+    applyIntent(maxSpeed: number, dt: number = 0, deceleration: number = 0): ParticipantActions {
+        const target = this.intent ? this.intent.move.value.scale(maxSpeed) : Vec2.zero;
+
+        this.velocity = target.isZero() ? this.slowDown(dt, deceleration) : target;
+
         if (!this.intent) {
-            this.velocity = Vec2.zero;
             this.aim = AimVector.zero;
 
             return NO_ACTIONS;
         }
 
-        this.velocity = this.intent.move.value.scale(maxSpeed);
         this.aim = this.intent.aim;
 
         const actions: ParticipantActions = {
@@ -134,16 +156,36 @@ export class ParticipantEntity {
         return actions;
     }
 
-    /** Сместиться на velocity × dt с ограничением границами карты. */
+    /** Скорость после торможения за dt; ≤ 0 — стоим. */
+    private slowDown(dt: number, deceleration: number): Vec2 {
+        const speed = this.velocity.length();
+        const next = deceleration > 0 ? speed - deceleration * dt : 0;
+
+        return next > 1e-6 ? this.velocity.scale(next / speed) : Vec2.zero;
+    }
+
+    /**
+     * Сместиться на velocity × dt с ограничением границами карты. Упёрся в границу —
+     * составляющая скорости в стену гасится сразу (вдоль стены остаётся): в снимке
+     * нет скорости в стену, клиент не дорисовывает участника за неё.
+     */
     moveBy(dt: number, map: BattleMap): void {
         if (this.velocity.isZero()) {
             return;
         }
 
-        this.position = map.clamp(
-            this.position.add(this.velocity.scale(dt)),
-            this.radius.value,
-        );
+        const wanted = this.position.add(this.velocity.scale(dt));
+
+        this.position = map.clamp(wanted, this.radius.value);
+
+        if (this.position.distanceTo(wanted) > 1e-9) {
+            const normal = this.position.sub(map.center).normalize();
+            const outward = this.velocity.x * normal.x + this.velocity.y * normal.y;
+
+            if (outward > 0) {
+                this.velocity = this.velocity.sub(normal.scale(outward));
+            }
+        }
     }
 
     selectTarget(targetId: ProfileId | null): void {

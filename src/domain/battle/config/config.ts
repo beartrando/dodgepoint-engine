@@ -41,8 +41,13 @@ export type WeaponConfig = {
 export const domainBattleConfig = {
     /** Частота шага симуляции, Гц. */
     tickRate: env("BATTLE_TICK_RATE", 20),
-    /** Срок действия управляющего намерения, с. */
-    intentDuration: env("BATTLE_INTENT_DURATION", 0.1),
+    /**
+     * Срок действия управляющего намерения, с (DODGEPOINT-17). Клиент шлёт намерения
+     * раз в 100 мс, пока есть ввод, а при отпускании — сигнал остановки (пустое
+     * намерение). Срок 1 с переживает задержку пакетов до ~0.9 с; истечение —
+     * страховка, если сигнал остановки не дошёл.
+     */
+    intentDuration: env("BATTLE_INTENT_DURATION", 1),
 
     arena: {
         width: env("BATTLE_ARENA_WIDTH", 2000),
@@ -52,6 +57,12 @@ export const domainBattleConfig = {
     participant: {
         /** Максимальная скорость, ед/с. */
         maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 130),
+        /**
+         * Время остановки с полной скорости без ввода, с (DODGEPOINT-15): скорость
+         * гасится равномерно. 0 — мгновенная остановка. Разгон и смена направления —
+         * мгновенно; выбывание, выход и потеря связи — остановка сразу.
+         */
+        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 0.2),
         /** Хитбокс участника. */
         radius: env("BATTLE_PARTICIPANT_RADIUS", 18),
         /** Жизни на старте. */

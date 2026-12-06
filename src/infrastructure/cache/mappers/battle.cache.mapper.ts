@@ -51,6 +51,8 @@ type ParticipantCache = {
     autoFireReadyAt: string;
     fireReadyAt: string;
     intent: IntentCache | null;
+    /** Нет в снимках старого формата → 0. */
+    lastIntentSeq?: number;
 };
 
 type ProjectileCache = {
@@ -124,6 +126,7 @@ export class BattleCacheMapper {
                 aim: {x: p.aim.x, y: p.aim.y},
                 autoFireReadyAt: p.autoFireReadyAt.toISOString(),
                 fireReadyAt: p.fireReadyAt.toISOString(),
+                lastIntentSeq: p.lastIntentSeq,
                 intent: p.intent
                     ? {
                         move: vec(p.intent.move.value),
@@ -191,6 +194,7 @@ export class BattleCacheMapper {
                 aim: new AimVector(p.aim.x, p.aim.y),
                 autoFireReadyAt: new Date(p.autoFireReadyAt),
                 fireReadyAt: new Date(p.fireReadyAt),
+                lastIntentSeq: p.lastIntentSeq ?? 0,
                 intent: p.intent
                     ? Intent.create({
                         move: new MoveVector(toVec(p.intent.move)),

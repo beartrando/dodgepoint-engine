@@ -8,7 +8,9 @@ import ParticipantActiveRule from "../rules/participant-active.rule";
  * Приём управляющего пакета: записывает участнику намерение со сроком
  * now + intentDuration. Мир не двигает — это делает только шаг симуляции.
  * Пакеты вне STARTED и от неактивных участников отклоняются (возвращается false).
- * Принятый пакет означает, что участник на связи и не замер.
+ * Принятый пакет означает, что участник на связи и не замер; его seq становится
+ * номером последнего принятого пакета участника (в снимке — last_intent_seq).
+ * Отклонённый пакет номер не меняет.
  */
 export class BattleMoveOperation {
     constructor(
@@ -41,7 +43,7 @@ export class BattleMoveOperation {
             fire: move.fire,
             receivedAt: now,
             expiresAt: new Date(now.getTime() + this.intentDuration * 1000),
-        }));
+        }), move.seq);
 
         return true;
     }

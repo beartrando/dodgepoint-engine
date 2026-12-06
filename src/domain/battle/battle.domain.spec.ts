@@ -94,7 +94,7 @@ const operations = (cfg: DomainBattleConfig = config()): BattleOperations =>
     buildBattleOperations(cfg, new SpawnPointResolver(fixedRandom));
 
 const move = (profileId: ProfileId, props: Partial<{
-    move: MoveVector; aim: AimVector; switchTarget: TargetSwitchEnum; fire: boolean;
+    move: MoveVector; aim: AimVector; switchTarget: TargetSwitchEnum; fire: boolean; seq: number;
 }> = {}): BattleMove => BattleMove.create({
     battleId: BATTLE_ID,
     profileId,
@@ -102,6 +102,7 @@ const move = (profileId: ProfileId, props: Partial<{
     aim: props.aim ?? AimVector.zero,
     switchTarget: props.switchTarget ?? TargetSwitchEnum.None,
     fire: props.fire ?? false,
+    seq: props.seq ?? 0,
 });
 
 /** Битва в STARTED с участниками в заданных позициях. */
@@ -426,22 +427,125 @@ describe("BattleDomain", () => {
     });
 
     describe("intents", () => {
-        it("moves participant by intent and stops after intent expires", () => {
-            const {battle, domain} = startedBattle([[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]]);
+        const SPEED = domainBattleConfig.participant.maxSpeed;
+        const STOP_TIME = 0.2;
 
-            expect(domain.move(move(A, {move: MoveVector.create(1, 0)}), T0)).toBe(true);
+        /** Битва с явными сроком намерения 1 с и временем остановки 0.2 с. */
+        const movingBattle = () => startedBattle(
+            [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
+            operations(config({
+                intentDuration: 1,
+                participant: {...config().participant, stopTime: STOP_TIME},
+            })),
+        );
 
-            domain.tick(at(50), 0.05);
-            const afterFirst = battle.participant(A)!.position.x;
+        /** Шаги по 50 мс с момента fromMs (не включая) до toMs. */
+        const ticks = (domain: BattleDomain, fromMs: number, toMs: number) => {
+            for (let t = fromMs + 50; t <= toMs; t += 50) {
+                domain.tick(at(t), 0.05);
+            }
+        };
 
-            expect(afterFirst).toBeCloseTo(P(500, 0).x + domainBattleConfig.participant.maxSpeed * 0.05);
+        it("намерение живёт 1 с: пакет, опоздавший на 0.9 с, движение не прерывает", () => {
+            const {battle, domain} = movingBattle();
 
-            // Намерение действует 100 мс; после истечения движение прекращается.
-            domain.tick(at(150), 0.05);
-            domain.tick(at(200), 0.05);
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+            ticks(domain, 0, 900);
 
-            expect(battle.participant(A)!.position.x).toBeCloseTo(afterFirst);
+            expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED);
+        });
+
+        it("без пакетов намерение истекает через 1 с, дальше — плавная остановка", () => {
+            const {battle, domain} = movingBattle();
+
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+            ticks(domain, 0, 950);
+            expect(battle.participant(A)!.intent).not.toBeNull();
+
+            ticks(domain, 950, 1000);
             expect(battle.participant(A)!.intent).toBeNull();
+            expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED * (1 - 0.05 / STOP_TIME));
+
+            ticks(domain, 1000, 1250);
+            expect(battle.participant(A)!.velocity.isZero()).toBe(true);
+        });
+
+        it("сигнал остановки (пустое намерение) гасит скорость за время остановки", () => {
+            const {battle, domain} = movingBattle();
+
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+            ticks(domain, 0, 100);
+            domain.move(move(A), at(100));
+
+            ticks(domain, 100, 150);
+            expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED * 0.75);
+
+            ticks(domain, 150, 300);
+            expect(battle.participant(A)!.velocity.isZero()).toBe(true);
+
+            const stoppedAt = battle.participant(A)!.position.x;
+
+            ticks(domain, 300, 500);
+            expect(battle.participant(A)!.position.x).toBeCloseTo(stoppedAt);
+        });
+
+        it("разгон и смена направления — мгновенно", () => {
+            const {battle, domain} = movingBattle();
+
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+            ticks(domain, 0, 50);
+            expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED);
+
+            domain.move(move(A, {move: MoveVector.create(-1, 0)}), at(50));
+            ticks(domain, 50, 100);
+            expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED);
+        });
+
+        it("выбывание останавливает сразу, без торможения", () => {
+            const {battle, domain} = movingBattle();
+
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+            ticks(domain, 0, 50);
+            battle.participant(A)!.eliminate();
+
+            expect(battle.participant(A)!.velocity.isZero()).toBe(true);
+        });
+
+        it("упёрся в стену — скорости в стену в снимке нет, вдоль стены остаётся", () => {
+            // Центр тестовой арены — (3000, 3000), радиус 3000: A у стены справа.
+            const {battle, domain} = startedBattle([[A, new Vec2(1000 + 2990, 1000)], [B, new Vec2(1000, 1000)]]);
+
+            // Вправо-вниз под 45°: часть скорости в стену, часть вдоль.
+            domain.move(move(A, {move: new MoveVector(new Vec2(Math.SQRT1_2, Math.SQRT1_2))}), T0);
+            domain.tick(at(50), 0.05);
+
+            const a = battle.participant(A)!;
+            const normal = a.position.sub(battle.map.center).normalize();
+            const outward = a.velocity.x * normal.x + a.velocity.y * normal.y;
+
+            expect(outward).toBeLessThanOrEqual(1e-6);
+            expect(a.velocity.isZero()).toBe(false);
+        });
+
+        it("номер последнего принятого пакета: растёт с пакетами, отклонённый не меняет, после переподключения уменьшается", () => {
+            const {battle, domain} = movingBattle();
+
+            domain.move(move(A, {move: MoveVector.create(1, 0), seq: 1}), T0);
+            domain.move(move(A, {move: MoveVector.create(1, 0), seq: 2}), at(10));
+            expect(battle.participant(A)!.lastIntentSeq).toBe(2);
+
+            // Ненумерованный пакет номер не трогает.
+            domain.move(move(A, {move: MoveVector.create(1, 0)}), at(20));
+            expect(battle.participant(A)!.lastIntentSeq).toBe(2);
+
+            // Клиент переподключился и начал заново — номер последнего, а не максимального.
+            domain.move(move(A, {move: MoveVector.create(1, 0), seq: 1}), at(30));
+            expect(battle.participant(A)!.lastIntentSeq).toBe(1);
+
+            // Отклонённый пакет (участник выбыл) номер не меняет.
+            battle.participant(A)!.eliminate();
+            expect(domain.move(move(A, {seq: 5}), at(40))).toBe(false);
+            expect(battle.participant(A)!.lastIntentSeq).toBe(1);
         });
 
         it("clamps movement by the round arena wall", () => {

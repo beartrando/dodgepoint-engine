@@ -45,6 +45,8 @@ type PublishOptions = {
     log: boolean;
     /** Номер шага симуляции для BattleObject.tick (только для снимков шага). */
     tick?: number;
+    /** Время мира битвы для BattleObject.world_time_ms (только для снимков шага). */
+    worldTimeMs?: number;
     /** Публиковать свойства в engine.battle_properties, даже если интервал не прошёл. */
     properties?: boolean;
 };
@@ -91,6 +93,9 @@ export class BattleService {
 
     /** Номер последнего шага симуляции битвы (BattleObject.tick). */
     private readonly ticks = new Map<string, number>();
+
+    /** Время мира битвы — сумма dt её шагов, мс (BattleObject.world_time_ms). */
+    private readonly worldTimes = new Map<string, number>();
 
     /**
      * matchmaking.matched: создание битвы (старт) или приём добранных игроков.
@@ -183,13 +188,16 @@ export class BattleService {
             const lastUpdatedAt = this.lastUpdatedAt.get(battleId) ?? 0;
             const heartbeatDue = now.getTime() - lastUpdatedAt >= this.updatedHeartbeat * 1000;
             const tick = (this.ticks.get(battleId) ?? 0) + 1;
+            const worldTimeMs = (this.worldTimes.get(battleId) ?? 0) + dt * 1000;
 
             this.ticks.set(battleId, tick);
+            this.worldTimes.set(battleId, worldTimeMs);
 
             this.publish(result, {
                 updated: heartbeatDue || result.events.some(event => LIFECYCLE_EVENTS.has(event.type)),
                 log: false,
                 tick,
+                worldTimeMs,
             });
         }
 
@@ -201,6 +209,10 @@ export class BattleService {
 
         if (battleObject && options.tick !== undefined) {
             battleObject.tick = options.tick;
+        }
+
+        if (battleObject && options.worldTimeMs !== undefined) {
+            battleObject.worldTimeMs = Math.round(options.worldTimeMs);
         }
 
         const battleId = result.battle.id.value;
@@ -224,6 +236,7 @@ export class BattleService {
             this.lastUpdatedAt.delete(battleId);
             this.lastPropertiesAt.delete(battleId);
             this.ticks.delete(battleId);
+            this.worldTimes.delete(battleId);
             this.terminated(result.battle.id);
         }
 
