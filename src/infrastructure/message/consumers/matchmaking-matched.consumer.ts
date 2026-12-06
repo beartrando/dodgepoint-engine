@@ -12,7 +12,14 @@ export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingP
     ) {
     }
 
-    async execute(topic: string, partition: number, message: matchmakingProto.BattleMatched): Promise<void> {
+    async execute(topic: string, partition: number, messages: matchmakingProto.BattleMatched[]): Promise<void> {
+        // по порядку: ошибка одного сообщения логируется и не мешает остальным
+        for (const message of messages) {
+            await this.handle(message);
+        }
+    }
+
+    private async handle(message: matchmakingProto.BattleMatched): Promise<void> {
         const battle = message.battle;
 
         try {
