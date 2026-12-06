@@ -8,6 +8,8 @@ export class TargetSwitchProtoMapper {
                 return battleProto.TargetSwitch.TARGET_SWITCH_NEXT;
             case TargetSwitchEnum.Prev:
                 return battleProto.TargetSwitch.TARGET_SWITCH_PREV;
+            case TargetSwitchEnum.Nearest:
+                return battleProto.TargetSwitch.TARGET_SWITCH_NEAREST;
             default:
                 return battleProto.TargetSwitch.TARGET_SWITCH_NONE;
         }
@@ -19,6 +21,8 @@ export class TargetSwitchProtoMapper {
                 return TargetSwitchEnum.Next;
             case battleProto.TargetSwitch.TARGET_SWITCH_PREV:
                 return TargetSwitchEnum.Prev;
+            case battleProto.TargetSwitch.TARGET_SWITCH_NEAREST:
+                return TargetSwitchEnum.Nearest;
             default:
                 return TargetSwitchEnum.None;
         }

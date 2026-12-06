@@ -6,6 +6,7 @@ import BattleMap from "../../../domain/battle/value-objects/battle-map.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import Vec2 from "../../../domain/common/value-objects/vec2.vo";
 import ParticipantEntity from "../../../domain/battle/entities/participant.entity";
+import ParticipantScore from "../../../domain/battle/value-objects/participant-score.vo";
 import ProjectileEntity from "../../../domain/battle/entities/projectile.entity";
 import PickupEntity from "../../../domain/battle/entities/pickup.entity";
 import ParticipantStateEnum from "../../../domain/battle/enums/participant-state.enum";
@@ -53,6 +54,7 @@ type ParticipantCache = {
     intent: IntentCache | null;
     /** Нет в снимках старого формата → 0. */
     lastIntentSeq?: number;
+    score?: { hitsDealt: number; hitsTaken: number; eliminations: number };
 };
 
 type ProjectileCache = {
@@ -127,6 +129,7 @@ export class BattleCacheMapper {
                 autoFireReadyAt: p.autoFireReadyAt.toISOString(),
                 fireReadyAt: p.fireReadyAt.toISOString(),
                 lastIntentSeq: p.lastIntentSeq,
+                score: {hitsDealt: p.score.hitsDealt, hitsTaken: p.score.hitsTaken, eliminations: p.score.eliminations},
                 intent: p.intent
                     ? {
                         move: vec(p.intent.move.value),
@@ -195,6 +198,7 @@ export class BattleCacheMapper {
                 autoFireReadyAt: new Date(p.autoFireReadyAt),
                 fireReadyAt: new Date(p.fireReadyAt),
                 lastIntentSeq: p.lastIntentSeq ?? 0,
+                score: ParticipantScore.of(p.score),
                 intent: p.intent
                     ? Intent.create({
                         move: new MoveVector(toVec(p.intent.move)),

@@ -39,6 +39,21 @@ export class CollisionResolver {
             victim.hit(now, invulnerability);
             battle.removeProjectile(projectile.id);
 
+            // Рейтинг (DODGEPOINT-19): входящее — цели; исходящее и выбивание — автору
+            // снаряда, если он ещё в битве (вышел или выбыл — его часть не засчитывается).
+            const owner = battle.participant(projectile.ownerId);
+            const ownerInRating = owner !== null && owner.isActive() && !owner.id.equals(victim.id);
+
+            victim.score = victim.score.withHitTaken();
+
+            if (ownerInRating) {
+                owner.score = owner.score.withHitDealt();
+
+                if (!victim.isActive()) {
+                    owner.score = owner.score.withElimination();
+                }
+            }
+
             events.push({
                 type: BattleEventTypeEnum.ParticipantHit,
                 profileId: victim.id,

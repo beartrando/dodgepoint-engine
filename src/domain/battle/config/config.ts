@@ -56,7 +56,7 @@ export const domainBattleConfig = {
 
     participant: {
         /** Максимальная скорость, ед/с. */
-        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 130),
+        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 65),
         /**
          * Время остановки с полной скорости без ввода, с (DODGEPOINT-15): скорость
          * гасится равномерно. 0 — мгновенная остановка. Разгон и смена направления —
@@ -88,10 +88,10 @@ export const domainBattleConfig = {
 
     weapons: {
         [WeaponKindEnum.Basic]: {
-            autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.48),
-            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.16),
-            projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 260),
-            projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 2.5),
+            autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.96),
+            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.32),
+            projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 130),
+            projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 5),
             projectileRadius: env("BATTLE_WEAPON_BASIC_PROJECTILE_RADIUS", 5),
             maxAimOffset: env("BATTLE_WEAPON_BASIC_MAX_AIM_OFFSET", 160),
             maxAcceleration: env("BATTLE_WEAPON_BASIC_MAX_ACCELERATION", 0),

@@ -65,6 +65,7 @@ const combatConfig = (props: Partial<{
     fireCooldown: number;
     invulnerability: number;
     spawnInvulnerability: number;
+    projectileSpeed: number;
 }> = {}): DomainBattleConfig => {
     const base = config();
     const basic = base.weapons[WeaponKindEnum.Basic];
@@ -82,6 +83,7 @@ const combatConfig = (props: Partial<{
                 ...basic,
                 autoFireInterval: props.autoFireInterval ?? basic.autoFireInterval,
                 fireCooldown: props.fireCooldown ?? basic.fireCooldown,
+                projectileSpeed: props.projectileSpeed ?? basic.projectileSpeed,
             },
         },
     };
@@ -613,6 +615,58 @@ describe("BattleDomain", () => {
 
             expect(battle.participant(A)!.targetId?.value).toBe("b");
         });
+
+        it("NEAREST selects the nearest target from any current one (DODGEPOINT-26)", () => {
+            const D = new ProfileId("d");
+            const {battle, domain} = startedBattle([
+                [A, new Vec2(100, 100)],
+                [B, new Vec2(200, 100)],
+                [C, new Vec2(600, 100)],
+                [D, new Vec2(1500, 100)],
+            ]);
+            const a = battle.participant(A)!;
+
+            a.selectTarget(D);
+
+            domain.move(move(A, {switchTarget: TargetSwitchEnum.Nearest}), T0);
+            domain.tick(at(10), 0.01);
+
+            expect(a.targetId?.value).toBe("b");
+        });
+
+        it("NEAREST when the nearest is already selected keeps it", () => {
+            const {battle, domain} = startedBattle([
+                [A, new Vec2(100, 100)],
+                [B, new Vec2(200, 100)],
+                [C, new Vec2(900, 100)],
+            ]);
+            const a = battle.participant(A)!;
+
+            expect(a.targetId?.value).toBe("b");
+
+            domain.move(move(A, {switchTarget: TargetSwitchEnum.Nearest}), T0);
+            domain.tick(at(10), 0.01);
+
+            expect(a.targetId?.value).toBe("b");
+        });
+
+        it("NEAREST follows distance at the moment of the press", () => {
+            const {battle, domain} = startedBattle([
+                [A, new Vec2(100, 100)],
+                [B, new Vec2(200, 100)],
+                [C, new Vec2(900, 100)],
+            ]);
+            const a = battle.participant(A)!;
+
+            // C подошёл вплотную, B ушёл далеко — ближайшая теперь C.
+            battle.participant(C)!.position = new Vec2(150 + OFFSET, 100 + OFFSET);
+            battle.participant(B)!.position = new Vec2(900 + OFFSET, 900 + OFFSET);
+
+            domain.move(move(A, {switchTarget: TargetSwitchEnum.Nearest}), T0);
+            domain.tick(at(10), 0.01);
+
+            expect(a.targetId?.value).toBe("c");
+        });
     });
 
     describe("shooting and damage", () => {
@@ -685,12 +739,12 @@ describe("BattleDomain", () => {
         it("every hit takes a life, even in adjacent ticks", () => {
             const {battle, domain} = startedBattle(
                 [[A, new Vec2(100, 100)], [B, new Vec2(130, 100)]],
-                operations(combatConfig({autoFireInterval: 0.1, invulnerability: 0})),
+                operations(combatConfig({autoFireInterval: 0.1, invulnerability: 0, projectileSpeed: 260})),
             );
             const b = battle.participant(B)!;
             const startLives = b.lives.value;
 
-            // Снаряд со стартового шага за 50 мс долетает до B (30 ед).
+            // Снаряд со стартового шага (260 ед/с) за 50 мс долетает до B (30 ед).
             const first = domain.tick(at(50), 0.05);
             // Следующий выстрел (готов на 100 мс) попадает в соседнем тике.
             const second = domain.tick(at(100), 0.05);
@@ -730,6 +784,83 @@ describe("BattleDomain", () => {
 
             expect(battle.activeParticipants()).toHaveLength(0);
             expect(events).toContainEqual({type: BattleEventTypeEnum.BattleFinished});
+        });
+    });
+
+    describe("rating (DODGEPOINT-19)", () => {
+        const score = (battle: BattleEntity, id: ProfileId) => {
+            const p = battle.participant(id)!;
+            return [p.score.hitsDealt, p.score.hitsTaken, p.score.eliminations];
+        };
+        const rated = (battle: BattleEntity) => battle.ratedParticipants().map(p => p.id.value).sort();
+
+        it("a hit counts as dealt for the shooter and taken for the target", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(130, 100)]],
+                operations(combatConfig({autoFireInterval: 10, projectileSpeed: 260})),
+            );
+
+            // Оба стреляют со стартового шага; за 50 мс снаряды долетают (30 ед).
+            domain.tick(at(50), 0.05);
+
+            expect(score(battle, A)).toEqual([1, 1, 0]);
+            expect(score(battle, B)).toEqual([1, 1, 0]);
+            expect(rated(battle)).toEqual(["a", "b"]);
+        });
+
+        it("an elimination counts for the shooter; the eliminated leaves the rating", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(130, 100)], [C, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 10, projectileSpeed: 260})),
+            );
+            const b = battle.participant(B)!;
+            b.lives = b.lives.decrement().decrement().decrement().decrement();
+
+            domain.tick(at(50), 0.05);
+
+            expect(b.state).toBe(ParticipantStateEnum.Eliminated);
+            expect(score(battle, A)).toEqual([1, 1, 1]);
+            expect(rated(battle)).toEqual(["a", "c"]);
+        });
+
+        it("a shooter who left before the hit gets nothing; the target still takes it", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(160, 100)], [C, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 10, projectileSpeed: 100})),
+            );
+
+            domain.tick(at(50), 0.05); // снаряды в полёте (60 ед при 100 ед/с)
+            domain.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: A}), at(60));
+            domain.tick(at(400), 0.35);
+
+            expect(score(battle, B)[1]).toBe(1);
+            expect(score(battle, A)).toEqual([0, 0, 0]);
+            expect(rated(battle)).toEqual(["b", "c"]);
+        });
+
+        it("a participant returning after elimination starts from zero", () => {
+            const {battle, domain} = startedBattle(
+                [[A, new Vec2(100, 100)], [B, new Vec2(130, 100)], [C, new Vec2(1900, 1900)]],
+                operations(combatConfig({autoFireInterval: 10, projectileSpeed: 260})),
+            );
+            const b = battle.participant(B)!;
+            b.lives = b.lives.decrement().decrement().decrement().decrement();
+
+            domain.tick(at(50), 0.05);
+            expect(b.state).toBe(ParticipantStateEnum.Eliminated);
+
+            admitAndJoin(domain, B, at(3100));
+
+            expect(score(battle, B)).toEqual([0, 0, 0]);
+            expect(rated(battle)).toEqual(["a", "b", "c"]);
+        });
+
+        it("players admitted but not yet connected are not in the rating", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1500, 1500)]]);
+
+            domain.admit([C], at(10));
+
+            expect(rated(battle)).toEqual(["a", "b"]);
         });
     });
 

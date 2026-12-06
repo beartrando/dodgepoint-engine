@@ -20,12 +20,19 @@ export class TargetSelector {
         return this.candidates(battle, participant)[0]?.id ?? null;
     }
 
-    /** NEXT — на шаг к более дальнему кандидату, PREV — к более ближнему. */
+    /**
+     * NEXT — на шаг к более дальнему кандидату, PREV — к более ближнему (устарело),
+     * NEAREST — ближайший кандидат (уже выбран — без изменений).
+     */
     switch(battle: BattleEntity, participant: ParticipantEntity, direction: TargetSwitchEnum): ProfileId | null {
         const candidates = this.candidates(battle, participant);
 
         if (!candidates.length) {
             return null;
+        }
+
+        if (direction === TargetSwitchEnum.Nearest) {
+            return candidates[0].id;
         }
 
         const current = participant.targetId

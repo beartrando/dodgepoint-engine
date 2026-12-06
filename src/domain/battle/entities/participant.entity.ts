@@ -8,6 +8,7 @@ import Weapon from "../value-objects/weapon.vo";
 import AimVector from "../value-objects/aim-vector.vo";
 import Intent from "../value-objects/intent.vo";
 import BattleMap from "../value-objects/battle-map.vo";
+import ParticipantScore from "../value-objects/participant-score.vo";
 
 export type ParticipantEntityProps = {
     id: ProfileId;
@@ -30,6 +31,8 @@ export type ParticipantEntityProps = {
     lastSeenAt?: Date | null;
     /** Номер последнего принятого управляющего пакета (BattleMove.seq); 0 — не было. */
     lastIntentSeq?: number;
+    /** Счётчики за сессию в битве (рейтинг). */
+    score?: ParticipantScore;
 };
 
 /** Дискретные действия намерения, которые нужно исполнить на текущем шаге. */
@@ -70,6 +73,8 @@ export class ParticipantEntity {
          * переподключения клиента номер может уменьшиться. 0 — пакетов не было.
          */
         public lastIntentSeq: number,
+        /** Счётчики за сессию в битве — строка рейтинга (DODGEPOINT-19). */
+        public score: ParticipantScore,
     ) {
     }
 
@@ -92,6 +97,7 @@ export class ParticipantEntity {
             props.connected === false ? props.disconnectedAt ?? null : null,
             props.lastSeenAt ?? null,
             props.lastIntentSeq ?? 0,
+            props.score ?? ParticipantScore.zero,
         );
     }
 

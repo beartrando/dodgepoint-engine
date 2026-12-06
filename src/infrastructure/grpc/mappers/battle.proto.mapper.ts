@@ -60,6 +60,12 @@ export class BattleProtoMapper {
             }),
             createdAt: battle.createdAt,
             finishedAt: battle.finishedAt ?? undefined,
+            rating: battle.ratedParticipants().map(p => battleProto.BattleRatingRow.create({
+                profileId: p.id.value,
+                hitsDealt: p.score.hitsDealt,
+                hitsTaken: p.score.hitsTaken,
+                eliminations: p.score.eliminations,
+            })),
         });
     }
 }

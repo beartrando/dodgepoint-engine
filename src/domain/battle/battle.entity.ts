@@ -189,6 +189,14 @@ export class BattleEntity {
         this.pending = this.pending.filter(p => !p.id.equals(profileId));
     }
 
+    /**
+     * Участники рейтинга (DODGEPOINT-19): в бою сейчас — подключились (не ожидают
+     * подключения), не вышли и не выбыли.
+     */
+    ratedParticipants(): ParticipantEntity[] {
+        return this.visibleParticipants().filter(p => p.isActive());
+    }
+
     /** Участники, видимые в снимке: ожидающие подключения не показываются. */
     visibleParticipants(): ParticipantEntity[] {
         return this.participants.filter(p => !this.isPending(p.id));
