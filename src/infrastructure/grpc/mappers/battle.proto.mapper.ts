@@ -43,6 +43,7 @@ export class BattleProtoMapper {
                 position: Vec2ProtoMapper.toProto(p.position),
                 radius: p.radius.value,
             })),
+            arenaRadius: battle.map.radius,
         });
     }
 

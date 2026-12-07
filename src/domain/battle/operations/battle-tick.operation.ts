@@ -10,6 +10,7 @@ import ShootingService from "../services/shooting.service";
 import CollisionResolver from "../services/collision-resolver";
 import PickupSpawner from "../services/pickup-spawner";
 import PendingDeparture from "../services/pending-departure";
+import ArenaShrinker from "../services/arena-shrinker";
 
 export type BattleTickConfig = {
     maxSpeed: number;
@@ -33,7 +34,7 @@ export type BattleTickConfig = {
  *     игроков, не подключившихся за startTimeout.
  *  1. Истечение намерений.
  *  2. Применение намерений: скорость, прицел, смена цели.
- *  3. Перемещение участников с ограничением картой.
+ *  3. Сужение арены, перемещение участников с ограничением картой.
  *  4. Стрельба: автоогонь по цели и дополнительный выстрел по fire.
  *  5. Движение снарядов, удаление истёкших и вышедших за карту.
  *  6. Попадания и подбор бонусов.
@@ -50,6 +51,7 @@ export class BattleTickOperation {
         private readonly collisionResolver: CollisionResolver,
         private readonly pickupSpawner: PickupSpawner,
         private readonly pendingDeparture: PendingDeparture,
+        private readonly arenaShrinker: ArenaShrinker,
         private readonly config: BattleTickConfig,
     ) {
     }
@@ -98,7 +100,9 @@ export class BattleTickOperation {
             }
         }
 
-        // 3. Перемещение
+        // 3. Сужение арены и перемещение
+        this.arenaShrinker.apply(entity, now);
+
         for (const participant of active) {
             participant.moveBy(dt, entity.map);
         }

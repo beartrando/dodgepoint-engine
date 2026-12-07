@@ -84,7 +84,8 @@ export interface BattleCacheObject {
     /** Нет в снимках старого формата. */
     botIds?: string[];
     status: string;
-    map: { width: number; height: number };
+    /** radius — текущий радиус стены (сужение арены); нет в снимках старого формата. */
+    map: { width: number; height: number; radius?: number };
     participants: ParticipantCache[];
     /** Нет в снимках старого формата. */
     pending?: Array<{ id: string; admittedAt: string }>;
@@ -111,7 +112,7 @@ export class BattleCacheMapper {
             playerIds: battle.playerIds.value.map(id => id.value),
             botIds: battle.botIds.map(id => id.value),
             status: StatusMapper.toPersistence(battle.status),
-            map: {width: battle.map.width, height: battle.map.height},
+            map: {width: battle.map.width, height: battle.map.height, radius: battle.map.radius},
             participants: battle.participants.map(p => ({
                 id: p.id.value,
                 state: p.state,
@@ -180,7 +181,7 @@ export class BattleCacheMapper {
             playerIds: new BattlePlayerIds(battle.playerIds.map(id => new ProfileId(id))),
             botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
             status: StatusMapper.toDomain(battle.status),
-            map: BattleMap.create(battle.map.width, battle.map.height),
+            map: BattleMap.create(battle.map.width, battle.map.height, battle.map.radius),
             participants: battle.participants.map(p => ParticipantEntity.create({
                 id: new ProfileId(p.id),
                 state: p.state as ParticipantStateEnum,

@@ -53,7 +53,8 @@ const P = (x: number, y: number): Vec2 => new Vec2(x + OFFSET, y + OFFSET);
 
 const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig => ({
     ...domainBattleConfig,
-    arena: {width: ARENA, height: ARENA},
+    // Сужение арены выключено: проверяется отдельно (describe "arena shrink").
+    arena: {width: ARENA, height: ARENA, shrinkDelay: 0, shrinkSpeed: 0, minRadius: 0},
     participant: {...domainBattleConfig.participant, spawnInvulnerability: 0},
     pickup: {...domainBattleConfig.pickup, spawnInterval: 0, targetMax: 0},
     ...overrides,
@@ -1040,6 +1041,40 @@ describe("BattleDomain", () => {
             expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
             expect(battle.participant(B)!.isActive()).toBe(true);
             expect(battle.participant(B)!.connected).toBe(true);
+        });
+    });
+
+    describe("arena shrink (DODGEPOINT-34)", () => {
+        // Без управляющих пакетов участники вышли бы по idleTimeout раньше, чем сдвинется стена.
+        const shrinking = (): BattleOperations => operations(config({
+            arena: {width: ARENA, height: ARENA, shrinkDelay: 30, shrinkSpeed: 10, minRadius: 1000},
+            participant: {...domainBattleConfig.participant, spawnInvulnerability: 0, idleTimeout: 1e9},
+        }));
+
+        it("до задержки стена на месте, потом сужается со временем боя и останавливается на минимуме", () => {
+            const {battle, domain} = startedBattle([[A, new Vec2(1000, 1000)], [B, new Vec2(1100, 1000)]], shrinking());
+
+            domain.tick(at(30_000), 0.05);
+            expect(battle.map.radius).toBe(3000);
+
+            domain.tick(at(130_000), 0.05);
+            expect(battle.map.radius).toBe(2000);
+            expect(battle.map.fullRadius).toBe(3000);
+
+            domain.tick(at(1_000_000), 0.05);
+            expect(battle.map.radius).toBe(1000);
+        });
+
+        it("стоящего за новой стеной участника переносит внутрь", () => {
+            // Центр — P(1000, 1000); A стоит в 2500 от центра, B — в центре.
+            const {battle, domain} = startedBattle([[A, new Vec2(1000 + 2500, 1000)], [B, new Vec2(1000, 1000)]], shrinking());
+
+            domain.tick(at(130_000), 0.05); // радиус 2000
+
+            const a = battle.participant(A)!;
+
+            expect(a.velocity.isZero()).toBe(true);
+            expect(a.position.distanceTo(battle.map.center)).toBeCloseTo(2000 - a.radius.value);
         });
     });
 

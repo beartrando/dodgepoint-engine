@@ -52,6 +52,16 @@ export const domainBattleConfig = {
     arena: {
         width: env("BATTLE_ARENA_WIDTH", 2000),
         height: env("BATTLE_ARENA_HEIGHT", 2000),
+        /**
+         * Сужение арены (DODGEPOINT-34): спустя shrinkDelay с от начала боя стена
+         * равномерно движется к центру со скоростью shrinkSpeed ед/с, пока радиус
+         * не дойдёт до minRadius. Стена толкает участников внутрь, снаряды и бонусы
+         * за ней исчезают. shrinkSpeed = 0 — арена не сужается.
+         * По умолчанию: 1000 → 300 за ~6 мин после первых 30 с.
+         */
+        shrinkDelay: env("BATTLE_ARENA_SHRINK_DELAY", 30),
+        shrinkSpeed: env("BATTLE_ARENA_SHRINK_SPEED", 2),
+        minRadius: env("BATTLE_ARENA_MIN_RADIUS", 300),
     },
 
     participant: {

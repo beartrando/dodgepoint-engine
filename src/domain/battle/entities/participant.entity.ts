@@ -194,6 +194,14 @@ export class ParticipantEntity {
         }
     }
 
+    /**
+     * Стена сдвинулась (арена сужается, DODGEPOINT-34): участник, оказавшийся за ней,
+     * переносится к стене внутрь. Стоящих moveBy не трогает, поэтому отдельно.
+     */
+    keepInside(map: BattleMap): void {
+        this.position = map.clamp(this.position, this.radius.value);
+    }
+
     selectTarget(targetId: ProfileId | null): void {
         this.targetId = targetId;
     }

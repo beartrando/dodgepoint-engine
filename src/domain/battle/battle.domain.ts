@@ -29,6 +29,7 @@ import CollisionResolver from "./services/collision-resolver";
 import PickupSpawner from "./services/pickup-spawner";
 import ParticipantFactory from "./services/participant-factory";
 import PendingDeparture from "./services/pending-departure";
+import ArenaShrinker from "./services/arena-shrinker";
 import ProfileId from "../profile/value-objects/profile-id.vo";
 import {mathRandomSource} from "./services/random-source";
 
@@ -89,6 +90,7 @@ export const buildBattleOperations = (
             new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule()),
             pickupSpawner,
             pendingDeparture,
+            new ArenaShrinker(config.arena),
             {
                 maxSpeed: config.participant.maxSpeed,
                 deceleration: config.participant.stopTime > 0
