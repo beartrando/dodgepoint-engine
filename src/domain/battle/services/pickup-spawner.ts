@@ -1,12 +1,16 @@
 import BattleEntity from "../battle.entity";
 import PickupEntity from "../entities/pickup.entity";
 import PickupKindEnum from "../enums/pickup-kind.enum";
+import RarityEnum from "../enums/rarity.enum";
 import Radius from "../value-objects/radius.vo";
 import SpawnPointResolver from "./spawn-point-resolver";
+import RandomSource from "./random-source";
 
 export type PickupSpawnConfig = {
     /** Интервал появления, с. 0 — бонусы не появляются. */
     spawnInterval: number;
+    /** Вероятность появления в очередной интервал (0..1); нет — 1. */
+    spawnChance?: number;
     /** Целевое число бонусов в начале битвы. */
     targetStart: number;
     /** Нижняя граница целевого числа. */
@@ -23,8 +27,13 @@ export type PickupSpawnConfig = {
     spawnMinDistance: number;
 };
 
+/** Редкость нового лутбокса (LootTable). */
+export type RarityRoller = { rollRarity(): RarityEnum };
+
 /**
- * Появление бонусов с адаптивным целевым числом на карте.
+ * Появление лутбоксов (DODGEPOINT-37) с адаптивным целевым числом на карте.
+ * Редкость — по весам редкостей (RarityRoller); в очередной интервал лутбокс
+ * появляется с вероятностью spawnChance.
  *
  * Цель растёт на eliminationStep за каждое окончательное выбывание (умирают часто —
  * жизней больше) и убывает на decay в секунду, если никто не выбывал дольше decayDelay
@@ -35,6 +44,8 @@ export class PickupSpawner {
     constructor(
         private readonly spawnPointResolver: SpawnPointResolver,
         private readonly config: PickupSpawnConfig,
+        private readonly rarity: RarityRoller = {rollRarity: () => RarityEnum.Common},
+        private readonly random: RandomSource = {next: () => 0},
     ) {
     }
 
@@ -78,12 +89,15 @@ export class PickupSpawner {
             return;
         }
 
-        if (battle.pickups.length < Math.floor(battle.pickupTarget)) {
+        const chance = this.config.spawnChance ?? 1;
+
+        if (battle.pickups.length < Math.floor(battle.pickupTarget) && (chance >= 1 || this.random.next() < chance)) {
             const occupied = battle.activeParticipants().map(p => p.position);
 
             battle.addPickup(PickupEntity.create({
                 id: battle.nextPickupId(),
-                kind: PickupKindEnum.ExtraLife,
+                kind: PickupKindEnum.Lootbox,
+                rarity: this.rarity.rollRarity(),
                 position: this.spawnPointResolver.resolve(
                     battle.map,
                     occupied,

@@ -7,7 +7,6 @@ describe("domainBattleConfig — темп боя", () => {
         "BATTLE_WEAPON_BASIC_PROJECTILE_SPEED",
         "BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME",
         "BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL",
-        "BATTLE_WEAPON_BASIC_FIRE_COOLDOWN",
     ];
     const saved: Record<string, string | undefined> = {};
 
@@ -30,13 +29,12 @@ describe("domainBattleConfig — темп боя", () => {
         }
     });
 
-    it("скорость движения 65, пуля вдвое быстрее, стрельба 0.96 / 0.32 с", () => {
+    it("скорость движения 65, пуля вдвое быстрее, автоогонь 0.96 с", () => {
         const basic = config.weapons[WeaponKindEnum.Basic];
 
         expect(config.participant.maxSpeed).toBe(65);
         expect(basic.projectileSpeed).toBe(2 * config.participant.maxSpeed);
         expect(basic.autoFireInterval).toBe(0.96);
-        expect(basic.fireCooldown).toBe(0.32);
     });
 
     it("дальность пули сохранена: 650 ед", () => {

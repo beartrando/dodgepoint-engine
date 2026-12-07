@@ -1,12 +1,14 @@
 import BattleEntity from "../battle.entity";
 import ParticipantEntity from "../entities/participant.entity";
 import ProjectileEntity from "../entities/projectile.entity";
+import BonusKindEnum from "../enums/bonus-kind.enum";
 import Radius from "../value-objects/radius.vo";
 import TrajectoryFactory from "./trajectory-factory";
 
 /**
- * Выстрел оружием участника по его цели: строит траекторию по текущему прицелу
- * и добавляет снаряд в битву. Прицел и ускорение фиксируются в момент выстрела.
+ * Выстрел оружием участника по его цели: направление на цель, повёрнутое правым
+ * стиком (aim.x × максимальный угол оружия) и дополнительно на offset радиан
+ * (веер). Бонус «взрыв» увеличивает радиус поражения снаряда.
  */
 export class ShootingService {
     constructor(
@@ -14,8 +16,9 @@ export class ShootingService {
     ) {
     }
 
-    shoot(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity, now: Date): ProjectileEntity {
+    shoot(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity, now: Date, offset: number = 0): ProjectileEntity {
         const weapon = shooter.weapon;
+        const blast = shooter.effectStrength(BonusKindEnum.Blast, now, 1);
 
         const projectile = ProjectileEntity.create({
             id: battle.nextProjectileId(),
@@ -24,12 +27,10 @@ export class ShootingService {
             trajectory: this.trajectoryFactory.create(
                 shooter.position,
                 target.position,
-                shooter.aim.x,
-                weapon.maxAimOffset,
+                shooter.aim.x * weapon.maxAimAngle + offset,
             ),
             speed: weapon.projectileSpeed,
-            acceleration: shooter.aim.y * weapon.maxAcceleration,
-            radius: new Radius(weapon.projectileRadius),
+            radius: new Radius(weapon.projectileRadius * blast),
             spawnedAt: now,
             lifetime: weapon.projectileLifetime,
         });
@@ -37,6 +38,15 @@ export class ShootingService {
         battle.addProjectile(projectile);
 
         return projectile;
+    }
+
+    /** count снарядов веером: соседние — через spread радиан, центр — по прицелу. */
+    fan(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity, now: Date, count: number, spread: number): void {
+        const n = Math.max(1, Math.floor(count));
+
+        for (let i = 0; i < n; i++) {
+            this.shoot(battle, shooter, target, now, (i - (n - 1) / 2) * spread);
+        }
     }
 }
 

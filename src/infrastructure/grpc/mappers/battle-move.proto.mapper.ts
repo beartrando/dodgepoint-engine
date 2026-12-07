@@ -6,7 +6,6 @@ import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import MoveVector from "../../../domain/battle/value-objects/move-vector.vo";
 import AimVector from "../../../domain/battle/value-objects/aim-vector.vo";
 import Vec2ProtoMapper from "./battle/vec2.proto.mapper";
-import TargetSwitchProtoMapper from "./battle/target-switch.proto.mapper";
 
 export class BattleMoveProtoMapper {
     static toProto(move: BattleMove): engineProto.BattleMove {
@@ -16,8 +15,6 @@ export class BattleMoveProtoMapper {
             intent: battleProto.BattleIntent.create({
                 move: Vec2ProtoMapper.toProto(move.move.value),
                 aim: battleProto.Vec2.create({x: move.aim.x, y: move.aim.y}),
-                switchTarget: TargetSwitchProtoMapper.toProto(move.switchTarget),
-                fire: move.fire,
             }),
             seq: move.seq,
         });
@@ -32,8 +29,6 @@ export class BattleMoveProtoMapper {
             profileId: new ProfileId(move.profileId),
             move: new MoveVector(Vec2ProtoMapper.toDomain(intent?.move)),
             aim: new AimVector(aim.x, aim.y),
-            switchTarget: TargetSwitchProtoMapper.toDomain(intent?.switchTarget),
-            fire: intent?.fire ?? false,
             seq: move.seq ?? 0,
         });
     }

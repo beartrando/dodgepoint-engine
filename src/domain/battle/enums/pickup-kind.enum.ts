@@ -1,7 +1,7 @@
-/** Вид бонуса. */
+/** Вид предмета на арене. */
 export enum PickupKindEnum {
-    /** +1 жизнь. */
-    ExtraLife = "ExtraLife",
+    /** Лутбокс (DODGEPOINT-37): бонус внутри выпадает при подборе. */
+    Lootbox = "Lootbox",
 }
 
 export default PickupKindEnum;

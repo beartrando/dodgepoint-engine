@@ -20,6 +20,11 @@ export class Lives {
         return new Lives(this.value + 1);
     }
 
+    /** + count жизней, но не выше max (сердце, DODGEPOINT-37); уже выше — без изменений. */
+    restored(count: number, max: number): Lives {
+        return new Lives(Math.max(this.value, Math.min(max, this.value + Math.max(0, Math.floor(count)))));
+    }
+
     isZero(): boolean {
         return this.value === 0;
     }

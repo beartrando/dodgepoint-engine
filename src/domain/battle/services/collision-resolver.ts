@@ -1,26 +1,29 @@
 import BattleEntity from "../battle.entity";
 import BattleEvent from "../events/battle-event";
 import BattleEventTypeEnum from "../enums/battle-event-type.enum";
-import PickupKindEnum from "../enums/pickup-kind.enum";
 import ProjectileHitRule from "../rules/projectile-hit.rule";
 import PickupTouchRule from "../rules/pickup-touch.rule";
+import LootTable from "./loot-table";
 
 /**
- * Столкновения шага симуляции: попадания снарядов и подбор бонусов.
+ * Столкновения шага симуляции: попадания снарядов и подбор лутбоксов.
  * Снаряд поражает не больше одного участника и после попадания удаляется.
  * Снаряд, пролетевший сквозь неуязвимого участника, продолжает полёт.
+ * Попадание в щит (DODGEPOINT-37) снаряд гасит, но жизнь не отнимает и в
+ * рейтинг не идёт. Подобранный лутбокс открывается: бонус сразу действует.
  */
 export class CollisionResolver {
     constructor(
         private readonly projectileHitRule: ProjectileHitRule,
         private readonly pickupTouchRule: PickupTouchRule,
+        private readonly lootTable: LootTable,
     ) {
     }
 
     resolve(battle: BattleEntity, now: Date, invulnerability: number): BattleEvent[] {
         return [
             ...this.resolveHits(battle, now, invulnerability),
-            ...this.resolvePickups(battle),
+            ...this.resolvePickups(battle, now),
         ];
     }
 
@@ -36,8 +39,12 @@ export class CollisionResolver {
                 continue;
             }
 
-            victim.hit(now, invulnerability);
+            const damaged = victim.hit(now, invulnerability);
             battle.removeProjectile(projectile.id);
+
+            if (!damaged) {
+                continue;
+            }
 
             // Рейтинг (DODGEPOINT-19): входящее — цели; исходящее и выбивание — автору
             // снаряда, если он ещё в битве (вышел или выбыл — его часть не засчитывается).
@@ -72,7 +79,7 @@ export class CollisionResolver {
         return events;
     }
 
-    private resolvePickups(battle: BattleEntity): BattleEvent[] {
+    private resolvePickups(battle: BattleEntity, now: Date): BattleEvent[] {
         const events: BattleEvent[] = [];
 
         for (const pickup of [...battle.pickups]) {
@@ -84,9 +91,7 @@ export class CollisionResolver {
                 continue;
             }
 
-            if (pickup.kind === PickupKindEnum.ExtraLife) {
-                collector.addLife();
-            }
+            const bonus = this.lootTable.open(collector, pickup.rarity, now);
 
             battle.removePickup(pickup.id);
 
@@ -94,6 +99,8 @@ export class CollisionResolver {
                 type: BattleEventTypeEnum.PickupCollected,
                 profileId: collector.id,
                 pickupId: pickup.id,
+                bonus: bonus.kind,
+                rarity: bonus.rarity,
             });
         }
 

@@ -39,8 +39,6 @@ export class BattleMoveOperation {
         participant.acceptIntent(Intent.create({
             move: move.move,
             aim: move.aim,
-            switchTarget: move.switchTarget,
-            fire: move.fire,
             receivedAt: now,
             expiresAt: new Date(now.getTime() + this.intentDuration * 1000),
         }), move.seq);

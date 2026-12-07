@@ -25,6 +25,17 @@ export class Vec2 {
         );
     }
 
+    /**
+     * Поворот на angle радиан. Ось Y направлена вниз, поэтому положительный угол —
+     * по часовой стрелке на экране (вправо, если смотреть вдоль вектора).
+     */
+    rotate(angle: number): Vec2 {
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+
+        return new Vec2(this.x * cos - this.y * sin, this.x * sin + this.y * cos);
+    }
+
     add(other: Vec2): Vec2 {
         return new Vec2(this.x + other.x, this.y + other.y);
     }

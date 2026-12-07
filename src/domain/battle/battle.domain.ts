@@ -30,8 +30,14 @@ import PickupSpawner from "./services/pickup-spawner";
 import ParticipantFactory from "./services/participant-factory";
 import PendingDeparture from "./services/pending-departure";
 import ArenaShrinker from "./services/arena-shrinker";
+import LootTable from "./services/loot-table";
+import Magnet from "./services/magnet";
+import AbilityRunner from "./services/abilities/ability-runner";
+import ShotAbility from "./services/abilities/shot.ability";
+import VolleyAbility from "./services/abilities/volley.ability";
+import AbilityKindEnum from "./enums/ability-kind.enum";
 import ProfileId from "../profile/value-objects/profile-id.vo";
-import {mathRandomSource} from "./services/random-source";
+import RandomSource, {mathRandomSource} from "./services/random-source";
 
 import domainBattleConfig, {DomainBattleConfig} from "./config/config";
 
@@ -49,11 +55,14 @@ export type BattleOperations = {
 export const buildBattleOperations = (
     config: DomainBattleConfig,
     spawnPointResolver: SpawnPointResolver = new SpawnPointResolver(mathRandomSource),
+    random: RandomSource = mathRandomSource,
 ): BattleOperations => {
     const statusStartedRule = new BattleStatusStartedRule();
     const finishRule = new BattleFinishRule();
-    const targetSelector = new TargetSelector();
-    const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup);
+    const targetSelector = new TargetSelector(config.targeting.switchMargin);
+    const lootTable = new LootTable(random, config.loot, config.participant.maxLives);
+    const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup, lootTable, random);
+    const shooting = new ShootingService(new TrajectoryFactory());
     const participantFactory = new ParticipantFactory(spawnPointResolver, config);
     const pendingDeparture = new PendingDeparture(participantFactory);
 
@@ -86,11 +95,19 @@ export const buildBattleOperations = (
             new ProjectileOutOfMapRule(),
             finishRule,
             targetSelector,
-            new ShootingService(new TrajectoryFactory()),
-            new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule()),
+            shooting,
+            new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule(), lootTable),
             pickupSpawner,
             pendingDeparture,
             new ArenaShrinker(config.arena),
+            new AbilityRunner(
+                {
+                    [AbilityKindEnum.Shot]: new ShotAbility(shooting),
+                    [AbilityKindEnum.Volley]: new VolleyAbility(shooting, config.ability.volley),
+                },
+                config.ability,
+            ),
+            new Magnet(config.loot.magnetSpeed),
             {
                 maxSpeed: config.participant.maxSpeed,
                 deceleration: config.participant.stopTime > 0
@@ -100,6 +117,7 @@ export const buildBattleOperations = (
                 disconnectTimeout: config.participant.disconnectTimeout,
                 idleTimeout: config.participant.idleTimeout,
                 startTimeout: config.participant.startTimeout,
+                multishotSpread: config.loot.multishotSpread * Math.PI / 180,
             },
         ),
     };

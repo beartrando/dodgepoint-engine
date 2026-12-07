@@ -12,7 +12,13 @@ import PickupEntity from "../../../domain/battle/entities/pickup.entity";
 import ParticipantStateEnum from "../../../domain/battle/enums/participant-state.enum";
 import WeaponKindEnum from "../../../domain/battle/enums/weapon-kind.enum";
 import PickupKindEnum from "../../../domain/battle/enums/pickup-kind.enum";
-import TargetSwitchEnum from "../../../domain/battle/enums/target-switch.enum";
+import AbilityKindEnum from "../../../domain/battle/enums/ability-kind.enum";
+import AbilitySlotEnum from "../../../domain/battle/enums/ability-slot.enum";
+import BonusKindEnum from "../../../domain/battle/enums/bonus-kind.enum";
+import RarityEnum from "../../../domain/battle/enums/rarity.enum";
+import Ability from "../../../domain/battle/value-objects/ability.vo";
+import ActiveEffect from "../../../domain/battle/value-objects/active-effect.vo";
+import ParticipantFactory from "../../../domain/battle/services/participant-factory";
 import Radius from "../../../domain/battle/value-objects/radius.vo";
 import Lives from "../../../domain/battle/value-objects/lives.vo";
 import Weapon from "../../../domain/battle/value-objects/weapon.vo";
@@ -29,8 +35,6 @@ type Vec2Cache = { x: number; y: number };
 type IntentCache = {
     move: Vec2Cache;
     aim: Vec2Cache;
-    switchTarget: string;
-    fire: boolean;
     receivedAt: string;
     expiresAt: string;
 };
@@ -50,7 +54,9 @@ type ParticipantCache = {
     targetId: string | null;
     aim: Vec2Cache;
     autoFireReadyAt: string;
-    fireReadyAt: string;
+    /** Нет в снимках старого формата → способности по раскладке слотов с пустыми шкалами. */
+    abilities?: Array<{ slot: string; kind: string; charge: number }>;
+    effects?: Array<{ kind: string; rarity: string; strength: number; until: string; charges: number }>;
     intent: IntentCache | null;
     /** Нет в снимках старого формата → 0. */
     lastIntentSeq?: number;
@@ -63,7 +69,6 @@ type ProjectileCache = {
     weaponKind: string;
     trajectory: { start: Vec2Cache; control: Vec2Cache; end: Vec2Cache };
     speed: number;
-    acceleration: number;
     radius: number;
     spawnedAt: string;
     lifetime: number;
@@ -73,8 +78,11 @@ type ProjectileCache = {
 
 type PickupCache = {
     id: string;
+    /** Старый формат: "ExtraLife" → лутбокс. */
     kind: string;
+    rarity?: string;
     position: Vec2Cache;
+    velocity?: Vec2Cache;
     radius: number;
 };
 
@@ -128,15 +136,20 @@ export class BattleCacheMapper {
                 targetId: p.targetId?.value ?? null,
                 aim: {x: p.aim.x, y: p.aim.y},
                 autoFireReadyAt: p.autoFireReadyAt.toISOString(),
-                fireReadyAt: p.fireReadyAt.toISOString(),
+                abilities: p.abilities.map(a => ({slot: a.slot, kind: a.kind, charge: a.charge})),
+                effects: p.effects.map(e => ({
+                    kind: e.kind,
+                    rarity: e.rarity,
+                    strength: e.strength,
+                    until: e.until.toISOString(),
+                    charges: e.charges,
+                })),
                 lastIntentSeq: p.lastIntentSeq,
                 score: {hitsDealt: p.score.hitsDealt, hitsTaken: p.score.hitsTaken, eliminations: p.score.eliminations},
                 intent: p.intent
                     ? {
                         move: vec(p.intent.move.value),
                         aim: {x: p.intent.aim.x, y: p.intent.aim.y},
-                        switchTarget: p.intent.switchTarget,
-                        fire: p.intent.fire,
                         receivedAt: p.intent.receivedAt.toISOString(),
                         expiresAt: p.intent.expiresAt.toISOString(),
                     }
@@ -153,7 +166,6 @@ export class BattleCacheMapper {
                     end: vec(p.trajectory.end),
                 },
                 speed: p.speed,
-                acceleration: p.acceleration,
                 radius: p.radius.value,
                 spawnedAt: p.spawnedAt.toISOString(),
                 lifetime: p.lifetime,
@@ -163,7 +175,9 @@ export class BattleCacheMapper {
             pickups: battle.pickups.map(p => ({
                 id: p.id.value,
                 kind: p.kind,
+                rarity: p.rarity,
                 position: vec(p.position),
+                velocity: vec(p.velocity),
                 radius: p.radius.value,
             })),
             createdAt: battle.createdAt.toISOString(),
@@ -197,15 +211,22 @@ export class BattleCacheMapper {
                 targetId: p.targetId ? new ProfileId(p.targetId) : null,
                 aim: new AimVector(p.aim.x, p.aim.y),
                 autoFireReadyAt: new Date(p.autoFireReadyAt),
-                fireReadyAt: new Date(p.fireReadyAt),
+                abilities: p.abilities
+                    ? p.abilities.map(a => Ability.create(a.slot as AbilitySlotEnum, a.kind as AbilityKindEnum, a.charge))
+                    : ParticipantFactory.abilities(domainBattleConfig),
+                effects: (p.effects ?? []).map(e => ActiveEffect.create({
+                    kind: e.kind as BonusKindEnum,
+                    rarity: e.rarity as RarityEnum,
+                    strength: e.strength,
+                    until: new Date(e.until),
+                    charges: e.charges,
+                })),
                 lastIntentSeq: p.lastIntentSeq ?? 0,
                 score: ParticipantScore.of(p.score),
                 intent: p.intent
                     ? Intent.create({
                         move: new MoveVector(toVec(p.intent.move)),
                         aim: new AimVector(p.intent.aim.x, p.intent.aim.y),
-                        switchTarget: p.intent.switchTarget as TargetSwitchEnum,
-                        fire: p.intent.fire,
                         receivedAt: new Date(p.intent.receivedAt),
                         expiresAt: new Date(p.intent.expiresAt),
                     })
@@ -222,7 +243,6 @@ export class BattleCacheMapper {
                     toVec(p.trajectory.end),
                 ),
                 speed: p.speed,
-                acceleration: p.acceleration,
                 radius: new Radius(p.radius),
                 spawnedAt: new Date(p.spawnedAt),
                 lifetime: p.lifetime,
@@ -231,8 +251,10 @@ export class BattleCacheMapper {
             })),
             pickups: battle.pickups.map(p => PickupEntity.create({
                 id: new PickupId(p.id),
-                kind: p.kind as PickupKindEnum,
+                kind: PickupKindEnum.Lootbox,
+                rarity: (p.rarity as RarityEnum | undefined) ?? RarityEnum.Common,
                 position: toVec(p.position),
+                velocity: p.velocity ? toVec(p.velocity) : undefined,
                 radius: new Radius(p.radius),
             })),
             createdAt: new Date(battle.createdAt),

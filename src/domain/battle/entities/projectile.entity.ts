@@ -11,7 +11,6 @@ export type ProjectileEntityProps = {
     weaponKind: WeaponKindEnum;
     trajectory: Trajectory;
     speed: number;
-    acceleration?: number;
     radius: Radius;
     spawnedAt: Date;
     lifetime: number;
@@ -29,8 +28,7 @@ export class ProjectileEntity {
         readonly ownerId: ProfileId,
         readonly weaponKind: WeaponKindEnum,
         readonly trajectory: Trajectory,
-        public speed: number,
-        readonly acceleration: number,
+        readonly speed: number,
         readonly radius: Radius,
         readonly spawnedAt: Date,
         readonly lifetime: number,
@@ -50,7 +48,6 @@ export class ProjectileEntity {
             props.weaponKind,
             props.trajectory,
             props.speed,
-            props.acceleration ?? 0,
             props.radius,
             props.spawnedAt,
             props.lifetime,
@@ -59,10 +56,9 @@ export class ProjectileEntity {
         );
     }
 
-    /** Продвинуться на шаг: скорость меняется на acceleration × dt, но не уходит ниже нуля. */
+    /** Продвинуться на шаг с постоянной скоростью. */
     advance(dt: number): void {
         this.previousTravelled = this.travelled;
-        this.speed = Math.max(0, this.speed + this.acceleration * dt);
         this.travelled += this.speed * dt;
     }
 

@@ -5,6 +5,7 @@ import Vec2ProtoMapper from "./battle/vec2.proto.mapper";
 import ParticipantStateProtoMapper from "./battle/participant-state.proto.mapper";
 import WeaponKindProtoMapper from "./battle/weapon-kind.proto.mapper";
 import PickupKindProtoMapper from "./battle/pickup-kind.proto.mapper";
+import LootProtoMapper from "./battle/loot.proto.mapper";
 
 export class BattleProtoMapper {
     /**
@@ -28,6 +29,17 @@ export class BattleProtoMapper {
                 targetId: p.targetId?.value ?? "",
                 aim: battleProto.Vec2.create({x: p.aim.x, y: p.aim.y}),
                 lastIntentSeq: p.lastIntentSeq,
+                abilities: p.abilities.map(a => battleProto.BattleAbility.create({
+                    slot: LootProtoMapper.slot(a.slot),
+                    kind: LootProtoMapper.ability(a.kind),
+                    charge: a.charge,
+                })),
+                effects: p.effects.filter(e => e.isActive(now)).map(e => battleProto.BattleEffect.create({
+                    kind: LootProtoMapper.bonus(e.kind),
+                    rarity: LootProtoMapper.rarity(e.rarity),
+                    until: e.until,
+                    charges: e.charges,
+                })),
             })),
             projectiles: battle.projectiles.map(p => battleProto.BattleProjectile.create({
                 id: p.id.value,
@@ -42,6 +54,8 @@ export class BattleProtoMapper {
                 kind: PickupKindProtoMapper.toProto(p.kind),
                 position: Vec2ProtoMapper.toProto(p.position),
                 radius: p.radius.value,
+                rarity: LootProtoMapper.rarity(p.rarity),
+                velocity: Vec2ProtoMapper.toProto(p.velocity),
             })),
             arenaRadius: battle.map.radius,
         });

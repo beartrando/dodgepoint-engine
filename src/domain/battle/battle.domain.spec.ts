@@ -9,7 +9,6 @@ import BattleLeave from "./value-objects/battle-leave.vo";
 import BattleDisconnect from "./value-objects/battle-disconnect.vo";
 import MoveVector from "./value-objects/move-vector.vo";
 import AimVector from "./value-objects/aim-vector.vo";
-import TargetSwitchEnum from "./enums/target-switch.enum";
 import ParticipantStateEnum from "./enums/participant-state.enum";
 import BattleEventTypeEnum from "./enums/battle-event-type.enum";
 import WeaponKindEnum from "./enums/weapon-kind.enum";
@@ -63,7 +62,6 @@ const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig
 /** Конфигурация с явными параметрами боя — тесты не зависят от дефолтов и env. */
 const combatConfig = (props: Partial<{
     autoFireInterval: number;
-    fireCooldown: number;
     invulnerability: number;
     spawnInvulnerability: number;
     projectileSpeed: number;
@@ -83,7 +81,6 @@ const combatConfig = (props: Partial<{
             [WeaponKindEnum.Basic]: {
                 ...basic,
                 autoFireInterval: props.autoFireInterval ?? basic.autoFireInterval,
-                fireCooldown: props.fireCooldown ?? basic.fireCooldown,
                 projectileSpeed: props.projectileSpeed ?? basic.projectileSpeed,
             },
         },
@@ -97,14 +94,12 @@ const operations = (cfg: DomainBattleConfig = config()): BattleOperations =>
     buildBattleOperations(cfg, new SpawnPointResolver(fixedRandom));
 
 const move = (profileId: ProfileId, props: Partial<{
-    move: MoveVector; aim: AimVector; switchTarget: TargetSwitchEnum; fire: boolean; seq: number;
+    move: MoveVector; aim: AimVector; seq: number;
 }> = {}): BattleMove => BattleMove.create({
     battleId: BATTLE_ID,
     profileId,
     move: props.move ?? MoveVector.zero,
     aim: props.aim ?? AimVector.zero,
-    switchTarget: props.switchTarget ?? TargetSwitchEnum.None,
-    fire: props.fire ?? false,
     seq: props.seq ?? 0,
 });
 
@@ -572,102 +567,6 @@ describe("BattleDomain", () => {
             expect(domain.move(move(A), T0)).toBe(false);
         });
 
-        it("keeps fire and target switch from an earlier packet within the same tick", () => {
-            const {battle, domain} = startedBattle(
-                [[A, new Vec2(100, 100)], [B, new Vec2(200, 100)], [C, new Vec2(900, 100)]],
-                operations(combatConfig({autoFireInterval: 100, fireCooldown: 0})),
-            );
-            const shotsBefore = shotsBy(battle, A);
-
-            // Два пакета до шага: первый с действиями, второй — только движение.
-            domain.move(move(A, {fire: true, switchTarget: TargetSwitchEnum.Next}), at(10));
-            domain.move(move(A, {move: MoveVector.create(1, 0)}), at(20));
-            domain.tick(at(50), 0.05);
-
-            expect(shotsBy(battle, A)).toBe(shotsBefore + 1);
-            expect(battle.participant(A)!.targetId?.value).toBe("c");
-            expect(battle.participant(A)!.velocity.x).toBeGreaterThan(0);
-
-            // Действия исполнились один раз и дальше не повторяются.
-            domain.move(move(A, {move: MoveVector.create(1, 0)}), at(60));
-            domain.tick(at(100), 0.05);
-
-            expect(shotsBy(battle, A)).toBe(shotsBefore + 1);
-            expect(battle.participant(A)!.targetId?.value).toBe("c");
-        });
-
-        it("switches target once per packet", () => {
-            const {battle, domain} = startedBattle([
-                [A, new Vec2(100, 100)],
-                [B, new Vec2(200, 100)],
-                [C, new Vec2(900, 100)],
-            ]);
-
-            expect(battle.participant(A)!.targetId?.value).toBe("b");
-
-            domain.move(move(A, {switchTarget: TargetSwitchEnum.Next}), T0);
-            domain.tick(at(10), 0.01);
-            domain.tick(at(20), 0.01);
-
-            expect(battle.participant(A)!.targetId?.value).toBe("c");
-
-            domain.move(move(A, {switchTarget: TargetSwitchEnum.Prev}), at(20));
-            domain.tick(at(30), 0.01);
-
-            expect(battle.participant(A)!.targetId?.value).toBe("b");
-        });
-
-        it("NEAREST selects the nearest target from any current one (DODGEPOINT-26)", () => {
-            const D = new ProfileId("d");
-            const {battle, domain} = startedBattle([
-                [A, new Vec2(100, 100)],
-                [B, new Vec2(200, 100)],
-                [C, new Vec2(600, 100)],
-                [D, new Vec2(1500, 100)],
-            ]);
-            const a = battle.participant(A)!;
-
-            a.selectTarget(D);
-
-            domain.move(move(A, {switchTarget: TargetSwitchEnum.Nearest}), T0);
-            domain.tick(at(10), 0.01);
-
-            expect(a.targetId?.value).toBe("b");
-        });
-
-        it("NEAREST when the nearest is already selected keeps it", () => {
-            const {battle, domain} = startedBattle([
-                [A, new Vec2(100, 100)],
-                [B, new Vec2(200, 100)],
-                [C, new Vec2(900, 100)],
-            ]);
-            const a = battle.participant(A)!;
-
-            expect(a.targetId?.value).toBe("b");
-
-            domain.move(move(A, {switchTarget: TargetSwitchEnum.Nearest}), T0);
-            domain.tick(at(10), 0.01);
-
-            expect(a.targetId?.value).toBe("b");
-        });
-
-        it("NEAREST follows distance at the moment of the press", () => {
-            const {battle, domain} = startedBattle([
-                [A, new Vec2(100, 100)],
-                [B, new Vec2(200, 100)],
-                [C, new Vec2(900, 100)],
-            ]);
-            const a = battle.participant(A)!;
-
-            // C подошёл вплотную, B ушёл далеко — ближайшая теперь C.
-            battle.participant(C)!.position = new Vec2(150 + OFFSET, 100 + OFFSET);
-            battle.participant(B)!.position = new Vec2(900 + OFFSET, 900 + OFFSET);
-
-            domain.move(move(A, {switchTarget: TargetSwitchEnum.Nearest}), T0);
-            domain.tick(at(10), 0.01);
-
-            expect(a.targetId?.value).toBe("c");
-        });
     });
 
     describe("shooting and damage", () => {
@@ -711,30 +610,6 @@ describe("BattleDomain", () => {
             domain.tick(at(2000), 0.05);
 
             expect(shotsBy(battle, A)).toBe(1 + 1);
-        });
-
-        it("fires one extra shot per fire request respecting cooldown", () => {
-            const {battle, domain} = startedBattle(
-                [[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]],
-                operations(combatConfig({autoFireInterval: 100, fireCooldown: 0.1})),
-            );
-            const afterAuto = shotsBy(battle, A);
-
-            domain.move(move(A, {fire: true}), at(10));
-            domain.tick(at(50), 0.05);
-
-            expect(shotsBy(battle, A)).toBe(afterAuto + 1);
-
-            // Кулдаун 0,1 с ещё не прошёл.
-            domain.move(move(A, {fire: true}), at(60));
-            domain.tick(at(100), 0.05);
-
-            expect(shotsBy(battle, A)).toBe(afterAuto + 1);
-
-            domain.move(move(A, {fire: true}), at(160));
-            domain.tick(at(200), 0.05);
-
-            expect(shotsBy(battle, A)).toBe(afterAuto + 2);
         });
 
         it("every hit takes a life, even in adjacent ticks", () => {

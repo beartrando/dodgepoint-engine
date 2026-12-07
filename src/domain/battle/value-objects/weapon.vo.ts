@@ -9,12 +9,11 @@ export class Weapon {
     private constructor(
         readonly kind: WeaponKindEnum,
         readonly autoFireInterval: number,
-        readonly fireCooldown: number,
         readonly projectileSpeed: number,
         readonly projectileLifetime: number,
         readonly projectileRadius: number,
-        readonly maxAimOffset: number,
-        readonly maxAcceleration: number,
+        /** Поворот выстрела при aim.x = ±1, радианы. */
+        readonly maxAimAngle: number,
     ) {
     }
 
@@ -28,12 +27,10 @@ export class Weapon {
         return new Weapon(
             kind,
             config.autoFireInterval,
-            config.fireCooldown,
             config.projectileSpeed,
             config.projectileLifetime,
             config.projectileRadius,
-            config.maxAimOffset,
-            config.maxAcceleration,
+            config.maxAimAngle * Math.PI / 180,
         );
     }
 }

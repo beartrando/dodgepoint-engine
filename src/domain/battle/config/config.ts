@@ -1,4 +1,8 @@
 import WeaponKindEnum from "../enums/weapon-kind.enum";
+import AbilityKindEnum from "../enums/ability-kind.enum";
+import AbilitySlotEnum from "../enums/ability-slot.enum";
+import BonusKindEnum from "../enums/bonus-kind.enum";
+import RarityEnum from "../enums/rarity.enum";
 
 const env = (name: string, fallback: number): number => {
     const raw = process.env[name];
@@ -20,18 +24,24 @@ const env = (name: string, fallback: number): number => {
 export type WeaponConfig = {
     /** Пауза между выстрелами автоогня. */
     autoFireInterval: number;
-    /** Кулдаун дополнительного выстрела по fire. */
-    fireCooldown: number;
     /** Начальная скорость снаряда, ед/с. */
     projectileSpeed: number;
     /** Время жизни снаряда. */
     projectileLifetime: number;
     /** Хитбокс снаряда. */
     projectileRadius: number;
-    /** Боковой сдвиг точки прицеливания при aim.x = ±1. */
-    maxAimOffset: number;
-    /** Ускорение снаряда при aim.y = ±1, ед/с². */
-    maxAcceleration: number;
+    /** Поворот выстрела относительно направления на цель при aim.x = ±1, градусы. */
+    maxAimAngle: number;
+};
+
+/** Бонус из лутбокса: вес выпадения, длительность и сила по редкости. */
+export type BonusConfig = {
+    /** Относительный вес выпадения среди бонусов; 0 — не выпадает. */
+    weight: number;
+    /** Длительность эффекта, с; 0 — действует сразу (сердце). */
+    duration: number;
+    /** Сила по редкости: смысл — у вида бонуса (BonusKindEnum). */
+    strength: Record<RarityEnum, number>;
 };
 
 /**
@@ -77,6 +87,8 @@ export const domainBattleConfig = {
         radius: env("BATTLE_PARTICIPANT_RADIUS", 18),
         /** Жизни на старте. */
         startLives: env("BATTLE_PARTICIPANT_START_LIVES", 5),
+        /** Больше жизней сердца не дают (DODGEPOINT-37). */
+        maxLives: env("BATTLE_PARTICIPANT_MAX_LIVES", 10),
         /** Неуязвимость после попадания, с. */
         invulnerability: env("BATTLE_PARTICIPANT_INVULNERABILITY", 0),
         /** Неуязвимость участника при входе в битву (старт битвы или добор в идущую), с. */
@@ -99,18 +111,140 @@ export const domainBattleConfig = {
     weapons: {
         [WeaponKindEnum.Basic]: {
             autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.96),
-            fireCooldown: env("BATTLE_WEAPON_BASIC_FIRE_COOLDOWN", 0.32),
             projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 130),
             projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 5),
             projectileRadius: env("BATTLE_WEAPON_BASIC_PROJECTILE_RADIUS", 5),
-            maxAimOffset: env("BATTLE_WEAPON_BASIC_MAX_AIM_OFFSET", 160),
-            maxAcceleration: env("BATTLE_WEAPON_BASIC_MAX_ACCELERATION", 0),
+            maxAimAngle: env("BATTLE_WEAPON_BASIC_MAX_AIM_ANGLE", 45),
         },
     } as Record<WeaponKindEnum, WeaponConfig>,
 
+    /**
+     * Выбор цели (DODGEPOINT-37): цель — ближайший противник. Чтобы цель (и камера,
+     * которая за ней следует) не дёргалась между двумя почти равноудалёнными, новая
+     * ближайшая становится целью, только если она ближе текущей на долю switchMargin.
+     * Цель выбыла или вышла — сразу ближайшая.
+     */
+    targeting: {
+        switchMargin: env("BATTLE_TARGET_SWITCH_MARGIN", 0.2),
+    },
+
+    /**
+     * Способности (DODGEPOINT-37). Шкала каждого слота копится сама (passiveRate в
+     * секунду, но не выше passiveCap) и быстрее, когда правый стик отклонён в сторону
+     * слота дальше deadZone: от passiveRate у края мёртвой зоны до activeRate при
+     * полном отклонении. На 1 способность срабатывает, шкала — в 0. Доли шкалы в секунду.
+     */
+    ability: {
+        passiveRate: env("BATTLE_ABILITY_PASSIVE_RATE", 0.05),
+        passiveCap: env("BATTLE_ABILITY_PASSIVE_CAP", 0.5),
+        activeRate: env("BATTLE_ABILITY_ACTIVE_RATE", 0.5),
+        deadZone: env("BATTLE_ABILITY_DEAD_ZONE", 0.15),
+        /** Раскладка способностей по слотам. */
+        slots: {
+            [AbilitySlotEnum.Up]: AbilityKindEnum.Shot,
+            [AbilitySlotEnum.Down]: AbilityKindEnum.Volley,
+        } as Record<AbilitySlotEnum, AbilityKindEnum>,
+        volley: {
+            /** Снарядов в веере. */
+            count: env("BATTLE_ABILITY_VOLLEY_COUNT", 5),
+            /** Угол между соседними снарядами, градусы. */
+            spread: env("BATTLE_ABILITY_VOLLEY_SPREAD", 12),
+        },
+    },
+
+    /** Лутбоксы и бонусы (DODGEPOINT-37). Появление — pickup. */
+    loot: {
+        /** Веса редкостей. */
+        rarity: {
+            [RarityEnum.Common]: env("BATTLE_LOOT_RARITY_COMMON", 70),
+            [RarityEnum.Rare]: env("BATTLE_LOOT_RARITY_RARE", 25),
+            [RarityEnum.Epic]: env("BATTLE_LOOT_RARITY_EPIC", 5),
+        } as Record<RarityEnum, number>,
+        /** Угол между снарядами мультивыстрела, градусы. */
+        multishotSpread: env("BATTLE_BONUS_MULTISHOT_SPREAD", 10),
+        /** Скорость, с которой магнит тянет лутбокс, ед/с. */
+        magnetSpeed: env("BATTLE_BONUS_MAGNET_SPEED", 220),
+        bonuses: {
+            [BonusKindEnum.Heart]: {
+                weight: env("BATTLE_BONUS_HEART_WEIGHT", 40),
+                duration: 0,
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_HEART_COMMON", 1),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_HEART_RARE", 1),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_HEART_EPIC", 2),
+                },
+            },
+            [BonusKindEnum.Speed]: {
+                weight: env("BATTLE_BONUS_SPEED_WEIGHT", 9),
+                duration: env("BATTLE_BONUS_SPEED_DURATION", 10),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_SPEED_COMMON", 1.3),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_SPEED_RARE", 1.5),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_SPEED_EPIC", 1.8),
+                },
+            },
+            [BonusKindEnum.Charge]: {
+                weight: env("BATTLE_BONUS_CHARGE_WEIGHT", 9),
+                duration: env("BATTLE_BONUS_CHARGE_DURATION", 10),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_CHARGE_COMMON", 1.5),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_CHARGE_RARE", 2),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_CHARGE_EPIC", 3),
+                },
+            },
+            [BonusKindEnum.FireRate]: {
+                weight: env("BATTLE_BONUS_FIRE_RATE_WEIGHT", 9),
+                duration: env("BATTLE_BONUS_FIRE_RATE_DURATION", 10),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_FIRE_RATE_COMMON", 1.5),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_FIRE_RATE_RARE", 2),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_FIRE_RATE_EPIC", 3),
+                },
+            },
+            [BonusKindEnum.Shield]: {
+                weight: env("BATTLE_BONUS_SHIELD_WEIGHT", 9),
+                duration: env("BATTLE_BONUS_SHIELD_DURATION", 20),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_SHIELD_COMMON", 1),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_SHIELD_RARE", 2),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_SHIELD_EPIC", 3),
+                },
+            },
+            [BonusKindEnum.Multishot]: {
+                weight: env("BATTLE_BONUS_MULTISHOT_WEIGHT", 8),
+                duration: env("BATTLE_BONUS_MULTISHOT_DURATION", 10),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_MULTISHOT_COMMON", 2),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_MULTISHOT_RARE", 3),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_MULTISHOT_EPIC", 3),
+                },
+            },
+            [BonusKindEnum.Blast]: {
+                weight: env("BATTLE_BONUS_BLAST_WEIGHT", 8),
+                duration: env("BATTLE_BONUS_BLAST_DURATION", 10),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_BLAST_COMMON", 1.5),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_BLAST_RARE", 2),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_BLAST_EPIC", 2.5),
+                },
+            },
+            [BonusKindEnum.Magnet]: {
+                weight: env("BATTLE_BONUS_MAGNET_WEIGHT", 8),
+                duration: env("BATTLE_BONUS_MAGNET_DURATION", 12),
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_MAGNET_COMMON", 150),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_MAGNET_RARE", 250),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_MAGNET_EPIC", 350),
+                },
+            },
+        } as Record<BonusKindEnum, BonusConfig>,
+    },
+
     pickup: {
-        /** Интервал появления бонуса, с. 0 — бонусы не появляются. */
+        /** Интервал появления лутбокса, с. 0 — лутбоксы не появляются. */
         spawnInterval: env("BATTLE_PICKUP_SPAWN_INTERVAL", 0.3),
+        /** Вероятность, что в очередной интервал лутбокс появится (0..1). */
+        spawnChance: env("BATTLE_PICKUP_SPAWN_CHANCE", 1),
         /**
          * Целевое число бонусов на карте адаптируется к темпу боя: каждое окончательное
          * выбывание повышает его на eliminationStep, а если никто не выбывает дольше
