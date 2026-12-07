@@ -129,6 +129,7 @@ function buildApplication() {
         messageProducersConfig.battleProperties,
         battleServiceConfig.updatedHeartbeat,
         battleServiceConfig.propertiesInterval,
+        engineMetrics,
     );
 
     // Цикл симуляции

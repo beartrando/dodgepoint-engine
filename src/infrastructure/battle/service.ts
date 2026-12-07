@@ -12,7 +12,7 @@ import BattleJoinUseCase from "../../application/use-cases/engine/battle-join";
 import BattleMoveUseCase from "../../application/use-cases/engine/battle-move";
 import BattleLeaveUseCase from "../../application/use-cases/engine/battle-leave";
 import BattleDisconnectUseCase from "../../application/use-cases/engine/battle-disconnect";
-import BattleTickUseCase from "../../application/use-cases/engine/battle-tick";
+import BattleTickUseCase, {TickPhases} from "../../application/use-cases/engine/battle-tick";
 import BattleResult from "../../application/use-cases/engine/battle-result";
 
 import BattleId from "../../domain/battle/value-objects/battle-id.vo";
@@ -21,6 +21,7 @@ import BattleMove from "../../domain/battle/value-objects/battle-move.vo";
 import BattleLeave from "../../domain/battle/value-objects/battle-leave.vo";
 import BattleDisconnect from "../../domain/battle/value-objects/battle-disconnect.vo";
 import BattleEventTypeEnum from "../../domain/battle/enums/battle-event-type.enum";
+import EngineMetrics, {ParticipantKind, TickPhase} from "../telemetry/engine.metrics";
 import {
     BATTLE_ADMIT_PATH,
     BATTLE_CREATE_PATH,
@@ -50,6 +51,8 @@ type PublishOptions = {
     worldTimeMs?: number;
     /** Публиковать свойства в engine.battle_properties, даже если интервал не прошёл. */
     properties?: boolean;
+    /** Куда суммировать длительность фаз serialize / publish / write, мс (снимки шага). */
+    phases?: Partial<Record<TickPhase, number>>;
 };
 
 /**
@@ -83,8 +86,12 @@ export class BattleService {
         private readonly topicBattleProperties: string,
         private readonly updatedHeartbeat: number,
         private readonly propertiesInterval: number,
+        private readonly metrics?: EngineMetrics,
     ) {
     }
+
+    /** Боты идущих битв — для типа участника в метриках управляющих пакетов. */
+    private readonly botIds = new Map<string, ProfileId[]>();
 
     /** Когда свойства битвы последний раз публиковались в engine.battle_properties, мс. */
     private readonly lastPropertiesAt = new Map<string, number>();
@@ -183,7 +190,10 @@ export class BattleService {
      * @returns сколько битв прошло шаг.
      */
     async tick(now: Date, dt: number): Promise<number> {
-        const results = await this.battleTickUseCase.execute(now, dt);
+        const phases: TickPhases & Partial<Record<TickPhase, number>> = {
+            simulate: 0, persist: 0, serialize: 0, publish: 0, write: 0,
+        };
+        const results = await this.battleTickUseCase.execute(now, dt, this.metrics ? phases : undefined);
 
         for (const result of results) {
             const battleId = result.battle.id.value;
@@ -200,13 +210,51 @@ export class BattleService {
                 log: false,
                 tick,
                 worldTimeMs,
+                phases: this.metrics ? phases : undefined,
             });
+
+            this.recordBattleSize(result);
         }
+
+        this.metrics?.tickPhases(phases);
 
         return results.length;
     }
 
+    /**
+     * Тип участника по битвам, которые engine публиковал: бот или человек.
+     * unknown — битвы нет (ещё не было шага или уже завершена).
+     */
+    participantKind(battleId: string, profileId: string): ParticipantKind {
+        const bots = this.botIds.get(battleId);
+
+        if (!bots) {
+            return "unknown";
+        }
+
+        return bots.some(id => id.value === profileId) ? "bot" : "human";
+    }
+
+    private recordBattleSize(result: BattleResult): void {
+        if (!this.metrics) {
+            return;
+        }
+
+        const battle = result.battle;
+        const active = battle.activeParticipants();
+        const bots = active.filter(p => battle.botIds.some(id => id.equals(p.id))).length;
+
+        this.metrics.battleSize({
+            humans: active.length - bots,
+            bots,
+            projectiles: battle.projectiles.length,
+            pickups: battle.pickups.length,
+        });
+    }
+
     private publish(result: BattleResult, options: PublishOptions): engineProto.BattleResponse["battle"] {
+        const phases = options.phases;
+        const serializeStartedAt = phases ? performance.now() : 0;
         const battleObject = BattleProtoMapper.toProto(result.battle);
 
         if (battleObject && options.tick !== undefined) {
@@ -219,6 +267,13 @@ export class BattleService {
 
         const battleId = result.battle.id.value;
         const nowMs = Date.now();
+        const publishStartedAt = phases ? performance.now() : 0;
+
+        if (phases) {
+            phases.serialize = (phases.serialize ?? 0) + publishStartedAt - serializeStartedAt;
+        }
+
+        this.botIds.set(battleId, result.battle.botIds);
 
         if (options.updated) {
             this.jobService.enqueue(this.topicBattleUpdated, battleObject);
@@ -232,9 +287,17 @@ export class BattleService {
             this.lastPropertiesAt.set(battleId, nowMs);
         }
 
+        const writeStartedAt = phases ? performance.now() : 0;
+
         this.broadcast(battleObject, options.log);
 
+        if (phases) {
+            phases.publish = (phases.publish ?? 0) + writeStartedAt - publishStartedAt;
+            phases.write = (phases.write ?? 0) + performance.now() - writeStartedAt;
+        }
+
         if (result.battle.isTerminal()) {
+            this.botIds.delete(battleId);
             this.lastUpdatedAt.delete(battleId);
             this.lastPropertiesAt.delete(battleId);
             this.ticks.delete(battleId);

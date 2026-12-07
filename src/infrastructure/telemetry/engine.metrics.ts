@@ -8,7 +8,27 @@ const TICK_DURATION_BUCKETS_MS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 35, 50, 75, 1
 /** Границы гистограммы фактического интервала между шагами, мс. */
 const TICK_INTERVAL_BUCKETS_MS = [25, 40, 45, 48, 50, 52, 55, 60, 75, 100, 150, 250, 500];
 
+/** Границы гистограммы отставания шага от расписания, мс. */
+const TICK_LATENESS_BUCKETS_MS = [1, 2, 5, 10, 20, 35, 50, 75, 100, 250, 500, 1000];
+/** Границы гистограмм размера боя (участники, снаряды, бонусы на шаге). */
+const BATTLE_SIZE_BUCKETS = [0, 1, 2, 3, 5, 8, 10, 15, 20, 30, 50, 75, 100, 150, 200];
+/** Границы гистограммы размера снимка, байты. */
+const SNAPSHOT_BYTES_BUCKETS = [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072];
+/** Границы гистограммы ожидания drain у stream, мс. */
+const DRAIN_WAIT_BUCKETS_MS = [1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000];
+/** Границы гистограммы заполненности буфера stream при backpressure, байты. */
+const BUFFERED_BYTES_BUCKETS = [16384, 32768, 65536, 131072, 262144, 524288, 1048576, 4194304];
+
 export type MoveResult = "accepted" | "rejected" | "no_battle";
+
+/** Кто прислал управляющий пакет: бот, человек или неизвестно (битвы нет в engine). */
+export type ParticipantKind = "bot" | "human" | "unknown";
+
+/** Фаза шага симуляции (DODGEPOINT-31). */
+export type TickPhase = "simulate" | "persist" | "serialize" | "publish" | "write";
+
+/** Размер одной битвы на шаге. */
+export type BattleSize = { humans: number; bots: number; projectiles: number; pickups: number };
 
 /**
  * Сетевая телеметрия engine: что приходит из streaming (управляющие пакеты)
@@ -28,6 +48,14 @@ export class EngineMetrics {
     private readonly snapshotSent;
     private readonly streamWriteBackpressure;
     private readonly streamConnections;
+    private readonly tickLateness;
+    private readonly tickPhase;
+    private readonly battleParticipants;
+    private readonly battleProjectiles;
+    private readonly battlePickups;
+    private readonly snapshotBytes;
+    private readonly streamDrainWait;
+    private readonly streamBufferedBytes;
 
     private activeBattles = 0;
 
@@ -69,9 +97,53 @@ export class EngineMetrics {
             description: "Открытые BattleChannel-стримы",
         });
 
+        this.tickLateness = meter.createHistogram("engine.tick.lateness", {
+            description: "Отставание фактического старта шага от расписания (tickRate)",
+            unit: "ms",
+            advice: {explicitBucketBoundaries: TICK_LATENESS_BUCKETS_MS},
+        });
+        this.tickPhase = meter.createHistogram("engine.tick.phase", {
+            description: "Длительность фазы шага всех битв: simulate, persist (Redis), serialize (снимок), publish (Kafka), write (BattleChannel)",
+            unit: "ms",
+            advice: {explicitBucketBoundaries: TICK_DURATION_BUCKETS_MS},
+        });
+        this.battleParticipants = meter.createHistogram("engine.battle.participants", {
+            description: "Активные участники битвы на шаге, по типу (kind = human | bot)",
+            advice: {explicitBucketBoundaries: BATTLE_SIZE_BUCKETS},
+        });
+        this.battleProjectiles = meter.createHistogram("engine.battle.projectiles", {
+            description: "Снаряды битвы на шаге",
+            advice: {explicitBucketBoundaries: BATTLE_SIZE_BUCKETS},
+        });
+        this.battlePickups = meter.createHistogram("engine.battle.pickups", {
+            description: "Бонусы битвы на шаге",
+            advice: {explicitBucketBoundaries: BATTLE_SIZE_BUCKETS},
+        });
+        this.snapshotBytes = meter.createHistogram("engine.snapshot.bytes", {
+            description: "Размер сообщения со снимком битвы в BattleChannel (выборочно)",
+            unit: "By",
+            advice: {explicitBucketBoundaries: SNAPSHOT_BYTES_BUCKETS},
+        });
+        this.streamDrainWait = meter.createHistogram("engine.stream.drain_wait", {
+            description: "Сколько stream BattleChannel был переполнен: от write() = false до drain",
+            unit: "ms",
+            advice: {explicitBucketBoundaries: DRAIN_WAIT_BUCKETS_MS},
+        });
+        this.streamBufferedBytes = meter.createHistogram("engine.stream.buffered_bytes", {
+            description: "Заполненность буфера stream BattleChannel в момент backpressure",
+            unit: "By",
+            advice: {explicitBucketBoundaries: BUFFERED_BYTES_BUCKETS},
+        });
+
         // Счётчики редких событий создаются сразу: без потерь ряд должен быть 0, а не отсутствовать.
-        for (const counter of [this.moveMissed, this.moveSeqReset, this.tickSkipped, this.streamWriteBackpressure]) {
+        for (const counter of [this.tickSkipped, this.streamWriteBackpressure]) {
             counter.add(0);
+        }
+
+        for (const counter of [this.moveMissed, this.moveSeqReset]) {
+            for (const kind of ["bot", "human"] satisfies ParticipantKind[]) {
+                counter.add(0, {kind});
+            }
         }
 
         meter.createObservableGauge("engine.battles.active", {
@@ -79,21 +151,28 @@ export class EngineMetrics {
         }).addCallback(result => result.observe(this.activeBattles));
     }
 
-    move(battleId: string, profileId: string, seq: number, result: MoveResult, nowMs = Date.now()): void {
-        this.moveReceived.add(1, {result});
+    move(
+        battleId: string,
+        profileId: string,
+        seq: number,
+        result: MoveResult,
+        kind: ParticipantKind = "unknown",
+        nowMs = Date.now(),
+    ): void {
+        this.moveReceived.add(1, {result, kind});
 
         const observation = this.moves.observe(`${battleId}:${profileId}`, seq, nowMs);
 
         if (observation.missed) {
-            this.moveMissed.add(observation.missed);
+            this.moveMissed.add(observation.missed, {kind});
         }
 
         if (observation.reset) {
-            this.moveSeqReset.add(1);
+            this.moveSeqReset.add(1, {kind});
         }
 
         if (observation.intervalMs !== null) {
-            this.moveInterval.record(observation.intervalMs);
+            this.moveInterval.record(observation.intervalMs, {kind});
         }
     }
 
@@ -105,6 +184,36 @@ export class EngineMetrics {
         }
 
         this.activeBattles = battles;
+    }
+
+    /** Отставание старта шага от расписания, мс. */
+    tickLate(latenessMs: number): void {
+        this.tickLateness.record(Math.max(0, latenessMs));
+    }
+
+    tickPhases(phases: Partial<Record<TickPhase, number>>): void {
+        for (const [phase, ms] of Object.entries(phases)) {
+            this.tickPhase.record(ms, {phase});
+        }
+    }
+
+    battleSize(size: BattleSize): void {
+        this.battleParticipants.record(size.humans, {kind: "human"});
+        this.battleParticipants.record(size.bots, {kind: "bot"});
+        this.battleProjectiles.record(size.projectiles);
+        this.battlePickups.record(size.pickups);
+    }
+
+    snapshotSize(bytes: number): void {
+        this.snapshotBytes.record(bytes);
+    }
+
+    streamBackpressured(bufferedBytes: number): void {
+        this.streamBufferedBytes.record(bufferedBytes);
+    }
+
+    streamDrained(waitMs: number): void {
+        this.streamDrainWait.record(waitMs);
     }
 
     tickSkippedOnce(): void {

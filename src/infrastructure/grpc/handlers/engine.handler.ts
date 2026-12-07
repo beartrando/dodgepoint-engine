@@ -64,6 +64,7 @@ export class EngineHandler {
                                 event.move.profileId,
                                 event.move.seq,
                                 accepted === null ? "no_battle" : accepted ? "accepted" : "rejected",
+                                this.battleService.participantKind(event.move.battleId, event.move.profileId),
                             );
                         } else if (event.leave) {
                             void this.messageLogger?.logIn(

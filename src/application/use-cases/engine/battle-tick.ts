@@ -6,6 +6,9 @@ import CachedIdStateStoreInterface
 import logger from "@shared/logger";
 import BattleResult from "./battle-result";
 
+/** Длительность фаз шага всех битв, мс (DODGEPOINT-31): симуляция и сохранение в Redis. */
+export type TickPhases = { simulate: number; persist: number };
+
 /**
  * Шаг симуляции для всех идущих битв. Завершившиеся на этом шаге битвы
  * удаляются из состояния. Остальные меняются в памяти на каждом шаге,
@@ -20,7 +23,8 @@ export class BattleTickUseCase {
     ) {
     }
 
-    async execute(now: Date, dt: number): Promise<BattleResult[]> {
+    /** phases — если передан, сюда суммируются длительности фаз по всем битвам. */
+    async execute(now: Date, dt: number, phases?: TickPhases): Promise<BattleResult[]> {
         const results: BattleResult[] = [];
 
         for (const battle of this.battleStateStore.all()) {
@@ -29,7 +33,13 @@ export class BattleTickUseCase {
             }
 
             try {
+                const simulateStartedAt = performance.now();
                 const events = BattleDomain.of(battle).tick(now, dt);
+                const persistStartedAt = performance.now();
+
+                if (phases) {
+                    phases.simulate += persistStartedAt - simulateStartedAt;
+                }
 
                 if (battle.isTerminal()) {
                     this.lastPersistedAt.delete(battle.id.value);
@@ -37,6 +47,10 @@ export class BattleTickUseCase {
                 } else if (now.getTime() - (this.lastPersistedAt.get(battle.id.value) ?? 0) >= this.persistInterval * 1000) {
                     this.lastPersistedAt.set(battle.id.value, now.getTime());
                     await this.battleStateStore.set(battle);
+                }
+
+                if (phases) {
+                    phases.persist += performance.now() - persistStartedAt;
                 }
 
                 results.push({battle, events});

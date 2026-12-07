@@ -15,6 +15,8 @@ export class BattleTicker {
     private timer: NodeJS.Timeout | null = null;
     private running = false;
     private lastTickAt = 0;
+    /** Когда таймер сработал прошлый раз (в том числе если шаг был пропущен). */
+    private lastFiredAt = 0;
 
     constructor(
         private readonly battleService: BattleService,
@@ -32,6 +34,7 @@ export class BattleTicker {
         }
 
         this.lastTickAt = 0;
+        this.lastFiredAt = 0;
         this.timer = setInterval(() => void this.step(), 1000 / this.tickRate);
 
         logger.info(`⏱ Battle ticker started at ${this.tickRate} Hz`);
@@ -45,6 +48,17 @@ export class BattleTicker {
     }
 
     private async step(): Promise<void> {
+        const firedAt = Date.now();
+
+        // Опоздание срабатывания таймера против периода (DODGEPOINT-31): setInterval
+        // планирует следующее срабатывание от фактического, так что это и есть отставание
+        // от расписания — задержка event loop, которую не видно в tick.duration.
+        if (this.lastFiredAt) {
+            this.metrics?.tickLate(firedAt - this.lastFiredAt - 1000 / this.tickRate);
+        }
+
+        this.lastFiredAt = firedAt;
+
         if (this.running) {
             this.metrics?.tickSkippedOnce();
             return;
