@@ -22,6 +22,7 @@ import BattleLeave from "../../domain/battle/value-objects/battle-leave.vo";
 import BattleDisconnect from "../../domain/battle/value-objects/battle-disconnect.vo";
 import BattleEventTypeEnum from "../../domain/battle/enums/battle-event-type.enum";
 import {
+    BATTLE_ADMIT_PATH,
     BATTLE_CREATE_PATH,
     BATTLE_DISCONNECT_PATH,
     BATTLE_JOIN_PATH,
@@ -108,9 +109,10 @@ export class BattleService {
             joinedPlayerIds: matched.joined.map(id => id.value),
         };
 
-        void this.messageLogger.logIn(BATTLE_CREATE_PATH, request);
-
         const result = await this.battleMatchedUseCase.execute(matched, now);
+
+        // Создание битвы и добор участника в логе различаются (DODGEPOINT-35).
+        void this.messageLogger.logIn(result.created ? BATTLE_CREATE_PATH : BATTLE_ADMIT_PATH, request);
 
         if (result.created) {
             const battleObject = BattleProtoMapper.toProto(result.battle, now);
