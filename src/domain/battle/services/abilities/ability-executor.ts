@@ -1,5 +1,6 @@
 import BattleEntity from "../../battle.entity";
 import ParticipantEntity from "../../entities/participant.entity";
+import Ability from "../../value-objects/ability.vo";
 
 /**
  * Исполнитель способности (DODGEPOINT-37): что происходит, когда шкала слота
@@ -7,7 +8,7 @@ import ParticipantEntity from "../../entities/participant.entity";
  * остаётся полной, способность сработает, как только станет можно.
  */
 export interface AbilityExecutor {
-    execute(battle: BattleEntity, participant: ParticipantEntity, now: Date): boolean;
+    execute(battle: BattleEntity, participant: ParticipantEntity, ability: Ability, now: Date): boolean;
 }
 
 export default AbilityExecutor;

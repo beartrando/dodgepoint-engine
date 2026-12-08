@@ -1,8 +1,8 @@
 import WeaponKindEnum from "../enums/weapon-kind.enum";
-import AbilityKindEnum from "../enums/ability-kind.enum";
 import AbilitySlotEnum from "../enums/ability-slot.enum";
 import BonusKindEnum from "../enums/bonus-kind.enum";
 import RarityEnum from "../enums/rarity.enum";
+import WeaponPatternEnum from "../enums/weapon-pattern.enum";
 
 const env = (name: string, fallback: number): number => {
     const raw = process.env[name];
@@ -33,6 +33,28 @@ export type WeaponConfig = {
     /** Поворот выстрела относительно направления на цель при aim.x = ±1, градусы. */
     maxAimAngle: number;
 };
+
+/** Паттерн стрельбы (DODGEPOINT-38). */
+export type PatternConfig = {
+    /** Относительный вес выпадения оружия этого паттерна в лутбоксах; 0 — не выпадает. */
+    weight: number;
+    /** Основное оружие: интервал автоогня = интервал оружия × primaryInterval. */
+    primaryInterval: number;
+    /** Снарядов (лучей) за выстрел. */
+    count: number;
+    /** Угол между соседними снарядами, градусы; Double — расстояние между параллельными, ед. */
+    spread: number;
+    /** Множитель скорости снаряда. */
+    speed: number;
+};
+
+const pattern = (name: string, defaults: PatternConfig): PatternConfig => ({
+    weight: env(`BATTLE_PATTERN_${name}_WEIGHT`, defaults.weight),
+    primaryInterval: env(`BATTLE_PATTERN_${name}_PRIMARY_INTERVAL`, defaults.primaryInterval),
+    count: env(`BATTLE_PATTERN_${name}_COUNT`, defaults.count),
+    spread: env(`BATTLE_PATTERN_${name}_SPREAD`, defaults.spread),
+    speed: env(`BATTLE_PATTERN_${name}_SPEED`, defaults.speed),
+});
 
 /** Бонус из лутбокса: вес выпадения, длительность и сила по редкости. */
 export type BonusConfig = {
@@ -72,6 +94,11 @@ export const domainBattleConfig = {
         shrinkDelay: env("BATTLE_ARENA_SHRINK_DELAY", 30),
         shrinkSpeed: env("BATTLE_ARENA_SHRINK_SPEED", 2),
         minRadius: env("BATTLE_ARENA_MIN_RADIUS", 300),
+        /**
+         * Лутбоксы «арена шире / уже» (DODGEPOINT-39): с какой скоростью, ед/с, стена
+         * едет к новому радиусу (обычное сужение продолжается своим ходом).
+         */
+        bonusSpeed: env("BATTLE_ARENA_BONUS_SPEED", 120),
     },
 
     participant: {
@@ -125,7 +152,8 @@ export const domainBattleConfig = {
      * Цель выбыла или вышла — сразу ближайшая.
      */
     targeting: {
-        switchMargin: env("BATTLE_TARGET_SWITCH_MARGIN", 0.2),
+        /** 0 — цель сразу переходит на новую ближайшую (DODGEPOINT-38), камера догоняет плавно. */
+        switchMargin: env("BATTLE_TARGET_SWITCH_MARGIN", 0),
     },
 
     /**
@@ -133,27 +161,76 @@ export const domainBattleConfig = {
      * секунду, но не выше passiveCap) и быстрее, когда правый стик отклонён в сторону
      * слота дальше deadZone: от passiveRate у края мёртвой зоны до activeRate при
      * полном отклонении. На 1 способность срабатывает, шкала — в 0. Доли шкалы в секунду.
+     * Способность слота — выстрел его оружием (DODGEPOINT-38, loadout).
      */
     ability: {
         passiveRate: env("BATTLE_ABILITY_PASSIVE_RATE", 0.05),
         passiveCap: env("BATTLE_ABILITY_PASSIVE_CAP", 0.5),
         activeRate: env("BATTLE_ABILITY_ACTIVE_RATE", 0.5),
         deadZone: env("BATTLE_ABILITY_DEAD_ZONE", 0.15),
-        /** Раскладка способностей по слотам. */
-        slots: {
-            [AbilitySlotEnum.Up]: AbilityKindEnum.Shot,
-            [AbilitySlotEnum.Down]: AbilityKindEnum.Volley,
-        } as Record<AbilitySlotEnum, AbilityKindEnum>,
-        volley: {
-            /** Снарядов в веере. */
-            count: env("BATTLE_ABILITY_VOLLEY_COUNT", 5),
-            /** Угол между соседними снарядами, градусы. */
-            spread: env("BATTLE_ABILITY_VOLLEY_SPREAD", 12),
-        },
     },
+
+    /** Стартовое оружие (DODGEPOINT-38): основное — автоогонь, слоты — способности. */
+    loadout: {
+        primary: WeaponPatternEnum.Single,
+        slots: {
+            [AbilitySlotEnum.Up]: WeaponPatternEnum.Single,
+            [AbilitySlotEnum.Down]: WeaponPatternEnum.Spread,
+        } as Record<AbilitySlotEnum, WeaponPatternEnum>,
+    },
+
+    /**
+     * Паттерны стрельбы (DODGEPOINT-38). Радиус поражения снаряда и ширина луча
+     * умножаются на силу редкости оружия (rarity).
+     */
+    patterns: {
+        rarity: {
+            [RarityEnum.Common]: env("BATTLE_WEAPON_RARITY_COMMON", 1),
+            [RarityEnum.Rare]: env("BATTLE_WEAPON_RARITY_RARE", 1.3),
+            [RarityEnum.Epic]: env("BATTLE_WEAPON_RARITY_EPIC", 1.6),
+        } as Record<RarityEnum, number>,
+        kinds: {
+            [WeaponPatternEnum.Single]: pattern("SINGLE", {weight: 10, primaryInterval: 1, count: 1, spread: 0, speed: 1}),
+            [WeaponPatternEnum.Spread]: pattern("SPREAD", {weight: 8, primaryInterval: 2, count: 5, spread: 12, speed: 1}),
+            [WeaponPatternEnum.Triple]: pattern("TRIPLE", {weight: 10, primaryInterval: 1.5, count: 3, spread: 8, speed: 1}),
+            [WeaponPatternEnum.Ring]: pattern("RING", {weight: 6, primaryInterval: 3, count: 12, spread: 0, speed: 0.9}),
+            [WeaponPatternEnum.Laser]: pattern("LASER", {weight: 5, primaryInterval: 2.5, count: 1, spread: 0, speed: 1}),
+            [WeaponPatternEnum.RocketSalvo]: pattern("ROCKET_SALVO", {weight: 6, primaryInterval: 2.5, count: 4, spread: 15, speed: 0.8}),
+            [WeaponPatternEnum.Double]: pattern("DOUBLE", {weight: 10, primaryInterval: 1.3, count: 2, spread: 16, speed: 1}),
+            [WeaponPatternEnum.Cross]: pattern("CROSS", {weight: 8, primaryInterval: 1.8, count: 4, spread: 0, speed: 1}),
+            [WeaponPatternEnum.Spiral]: pattern("SPIRAL", {weight: 6, primaryInterval: 2.5, count: 6, spread: 0, speed: 0.8}),
+            [WeaponPatternEnum.Wave]: pattern("WAVE", {weight: 8, primaryInterval: 1.4, count: 2, spread: 0, speed: 1}),
+        } as Record<WeaponPatternEnum, PatternConfig>,
+        /** Rocket Salvo: поворот к цели, градусы в секунду. */
+        rocketTurnRate: env("BATTLE_PATTERN_ROCKET_SALVO_TURN_RATE", 120),
+        /** Wave: размах поперёк пути и длина волны вдоль пути, ед. */
+        waveAmplitude: env("BATTLE_PATTERN_WAVE_AMPLITUDE", 30),
+        waveLength: env("BATTLE_PATTERN_WAVE_LENGTH", 160),
+        /** Spiral: скорость закручивания, градусы в секунду. */
+        spiralAngularSpeed: env("BATTLE_PATTERN_SPIRAL_ANGULAR_SPEED", 180),
+        /** Laser: длина, ширина луча (ед) и сколько он горит (с). */
+        laserLength: env("BATTLE_PATTERN_LASER_LENGTH", 450),
+        laserWidth: env("BATTLE_PATTERN_LASER_WIDTH", 6),
+        laserDuration: env("BATTLE_PATTERN_LASER_DURATION", 0.5),
+    },
+
+    /**
+     * Подбор оружия (DODGEPOINT-38): тап по правому стику действует pickWindow секунд —
+     * оружие берётся, если в это время участник касается лутбокса с оружием.
+     */
+    pickWindow: env("BATTLE_PICK_WINDOW", 0.3),
 
     /** Лутбоксы и бонусы (DODGEPOINT-37). Появление — pickup. */
     loot: {
+        /**
+         * Содержимое лутбокса (DODGEPOINT-38), веса: бонус, основное оружие,
+         * второстепенное оружие. Паттерн оружия — по весам config.patterns.
+         */
+        content: {
+            bonus: env("BATTLE_LOOT_BONUS", 70),
+            primary: env("BATTLE_LOOT_PRIMARY_WEAPON", 10),
+            secondary: env("BATTLE_LOOT_SECONDARY_WEAPON", 20),
+        },
         /** Веса редкостей. */
         rarity: {
             [RarityEnum.Common]: env("BATTLE_LOOT_RARITY_COMMON", 70),
@@ -235,6 +312,25 @@ export const domainBattleConfig = {
                     [RarityEnum.Common]: env("BATTLE_BONUS_MAGNET_COMMON", 150),
                     [RarityEnum.Rare]: env("BATTLE_BONUS_MAGNET_RARE", 250),
                     [RarityEnum.Epic]: env("BATTLE_BONUS_MAGNET_EPIC", 350),
+                },
+            },
+            // DODGEPOINT-39: действуют на арену сразу (duration 0), strength — ед сдвига стены.
+            [BonusKindEnum.ArenaGrow]: {
+                weight: env("BATTLE_BONUS_ARENA_GROW_WEIGHT", 5),
+                duration: 0,
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_ARENA_GROW_COMMON", 100),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_ARENA_GROW_RARE", 150),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_ARENA_GROW_EPIC", 250),
+                },
+            },
+            [BonusKindEnum.ArenaShrink]: {
+                weight: env("BATTLE_BONUS_ARENA_SHRINK_WEIGHT", 5),
+                duration: 0,
+                strength: {
+                    [RarityEnum.Common]: env("BATTLE_BONUS_ARENA_SHRINK_COMMON", 100),
+                    [RarityEnum.Rare]: env("BATTLE_BONUS_ARENA_SHRINK_RARE", 150),
+                    [RarityEnum.Epic]: env("BATTLE_BONUS_ARENA_SHRINK_EPIC", 250),
                 },
             },
         } as Record<BonusKindEnum, BonusConfig>,

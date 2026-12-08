@@ -27,20 +27,37 @@ const dist = new Map(
         .map((m) => [m[1], m[2].trim()] as const),
 );
 
-const used = new Set(
-    [...code.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)|\benv\("([A-Z][A-Z0-9_]*)"/g)]
-        .map((m) => m[1] ?? m[2])
-        .filter((name) => !NOT_IN_DIST.has(name)),
+/** Паттерны оружия (DODGEPOINT-38): pattern("X", {weight: 1, ...}) читает BATTLE_PATTERN_X_<ПОЛЕ>. */
+const PATTERN_FIELDS: Record<string, string> = {
+    weight: "WEIGHT", primaryInterval: "PRIMARY_INTERVAL", count: "COUNT", spread: "SPREAD", speed: "SPEED",
+};
+const patternDefaults = [...code.matchAll(/\bpattern\("([A-Z][A-Z0-9_]*)",\s*\{([^}]*)\}\)/g)].flatMap((m) =>
+    [...m[2].matchAll(/(\w+):\s*(-?[\d.]+)/g)].map((f) => [`BATTLE_PATTERN_${m[1]}_${PATTERN_FIELDS[f[1]]}`, Number(f[2])] as const),
 );
 
-/** Числовые умолчания: env("X", 1) и Number(process.env.X ?? 1). */
+const used = new Set(
+    [
+        ...[...code.matchAll(/process\.env\.([A-Z][A-Z0-9_]*)|\benv\("([A-Z][A-Z0-9_]*)"/g)].map((m) => m[1] ?? m[2]),
+        ...patternDefaults.map(([name]) => name),
+    ].filter((name) => !NOT_IN_DIST.has(name)),
+);
+
+/** Числовые умолчания: env("X", 1), Number(process.env.X ?? 1) и паттерны оружия. */
 const numericDefaults = [
-    ...code.matchAll(/\benv\("([A-Z][A-Z0-9_]*)",\s*(-?[\d.]+)\)|process\.env\.([A-Z][A-Z0-9_]*)\s*\?\?\s*(-?[\d.]+)\)/g),
-].map((m) => [m[1] ?? m[3], Number(m[2] ?? m[4])] as const);
+    ...[
+        ...code.matchAll(/\benv\("([A-Z][A-Z0-9_]*)",\s*(-?[\d.]+)\)|process\.env\.([A-Z][A-Z0-9_]*)\s*\?\?\s*(-?[\d.]+)\)/g),
+    ].map((m) => [m[1] ?? m[3], Number(m[2] ?? m[4])] as const),
+    ...patternDefaults,
+];
 
 describe(".env.dist engine (DODGEPOINT-36)", () => {
     it("содержит каждый ключ, который читает код", () => {
         expect([...used].filter((name) => !dist.has(name)).sort()).toEqual([]);
+    });
+
+    it("DODGEPOINT-38: ключи всех десяти паттернов оружия в шаблоне", () => {
+        expect(patternDefaults).toHaveLength(50);
+        expect(patternDefaults.filter(([name]) => !dist.has(name))).toEqual([]);
     });
 
     it("числовые умолчания кода совпадают с шаблоном", () => {

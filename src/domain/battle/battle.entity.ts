@@ -6,6 +6,8 @@ import BattleMap from "./value-objects/battle-map.vo";
 import ProfileId from "../profile/value-objects/profile-id.vo";
 import ParticipantEntity from "./entities/participant.entity";
 import ProjectileEntity from "./entities/projectile.entity";
+import BeamEntity from "./entities/beam.entity";
+import BeamId from "./value-objects/beam-id.vo";
 import PickupEntity from "./entities/pickup.entity";
 import ProjectileId from "./value-objects/projectile-id.vo";
 import PickupId from "./value-objects/pickup-id.vo";
@@ -31,12 +33,19 @@ export type BattleEntityProps = {
     pending?: PendingParticipant[];
     projectiles?: ProjectileEntity[];
     pickups?: PickupEntity[];
+    /** Лучи лазеров (DODGEPOINT-38); нет в снимках старого формата. */
+    beams?: BeamEntity[];
     createdAt?: Date;
     finishedAt?: Date | null;
     sequence?: number;
     nextPickupAt?: Date | null;
     pickupTarget?: number;
     lastEliminationAt?: Date | null;
+    /** Сдвиг стены лутбоксами арены (DODGEPOINT-39), ед; нет в снимках старого формата. */
+    arenaOffset?: number;
+    /** Ещё не применённый сдвиг стены от подобранных лутбоксов, ед. */
+    arenaPending?: number;
+    arenaShownOffset?: number;
 };
 
 const TERMINAL_STATUSES = [
@@ -78,6 +87,17 @@ export class BattleEntity {
         public pickupTarget: number,
         /** Последнее окончательное выбывание; пусто — с начала битвы не было. */
         public lastEliminationAt: Date | null,
+        /** Лучи лазеров (DODGEPOINT-38). */
+        public beams: BeamEntity[] = [],
+        /**
+         * Сдвиг стены лутбоксами «арена шире / уже» (DODGEPOINT-39) относительно
+         * радиуса по времени, ед: + шире, − уже. Применяет ArenaShrinker.
+         */
+        public arenaOffset: number = 0,
+        /** Подобрано, но ещё не применено (ArenaShrinker ограничит пределами арены). */
+        public arenaPending: number = 0,
+        /** Сколько из arenaOffset уже дошло до стены (стена едет плавно). */
+        public arenaShownOffset: number = 0,
     ) {
     }
 
@@ -98,7 +118,16 @@ export class BattleEntity {
             props.nextPickupAt ?? null,
             props.pickupTarget ?? domainBattleConfig.pickup.targetStart,
             props.lastEliminationAt ?? null,
+            props.beams ?? [],
+            props.arenaOffset ?? 0,
+            props.arenaPending ?? 0,
+            props.arenaShownOffset ?? 0,
         );
+    }
+
+    /** Лутбокс арены подобран (DODGEPOINT-39): стена сдвинется на delta ед. */
+    changeArena(delta: number): void {
+        this.arenaPending += delta;
     }
 
     is(status: BattleStatusEnum): boolean {
@@ -120,6 +149,7 @@ export class BattleEntity {
         this.finishedAt = now;
         this.pending = [];
         this.projectiles = [];
+        this.beams = [];
         this.nextPickupAt = null;
 
         return this;
@@ -130,6 +160,7 @@ export class BattleEntity {
         this.finishedAt = now;
         this.pending = [];
         this.projectiles = [];
+        this.beams = [];
         this.nextPickupAt = null;
 
         return this;
@@ -249,6 +280,20 @@ export class BattleEntity {
         this.sequence += 1;
 
         return new ProjectileId(`p${this.sequence}`);
+    }
+
+    addBeam(beam: BeamEntity): void {
+        this.beams.push(beam);
+    }
+
+    removeBeam(id: BeamId): void {
+        this.beams = this.beams.filter(b => !b.id.equals(id));
+    }
+
+    nextBeamId(): BeamId {
+        this.sequence += 1;
+
+        return new BeamId(`l${this.sequence}`);
     }
 
     nextPickupId(): PickupId {

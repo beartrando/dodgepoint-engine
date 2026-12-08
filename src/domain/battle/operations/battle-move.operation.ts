@@ -10,13 +10,16 @@ import ParticipantActiveRule from "../rules/participant-active.rule";
  * Пакеты вне STARTED и от неактивных участников отклоняются (возвращается false).
  * Принятый пакет означает, что участник на связи и не замер; его seq становится
  * номером последнего принятого пакета участника (в снимке — last_intent_seq).
- * Отклонённый пакет номер не меняет.
+ * Отклонённый пакет номер не меняет. Тап «взять оружие» (pick) действует
+ * pickWindow секунд — оружие берёт шаг симуляции (CollisionResolver).
  */
 export class BattleMoveOperation {
     constructor(
         private readonly statusStartedRule: BattleStatusStartedRule,
         private readonly participantActiveRule: ParticipantActiveRule,
         private readonly intentDuration: number,
+        /** Сколько секунд действует тап «взять оружие» (DODGEPOINT-38). */
+        private readonly pickWindow: number = 0,
     ) {
     }
 
@@ -42,6 +45,10 @@ export class BattleMoveOperation {
             receivedAt: now,
             expiresAt: new Date(now.getTime() + this.intentDuration * 1000),
         }), move.seq);
+
+        if (move.pick) {
+            participant.requestPick(new Date(now.getTime() + this.pickWindow * 1000));
+        }
 
         return true;
     }

@@ -12,6 +12,8 @@ import BattleMap from "../value-objects/battle-map.vo";
 import ParticipantScore from "../value-objects/participant-score.vo";
 import Ability, {ChargeRates} from "../value-objects/ability.vo";
 import ActiveEffect from "../value-objects/active-effect.vo";
+import WeaponLoadout from "../value-objects/weapon-loadout.vo";
+import WeaponPatternEnum from "../enums/weapon-pattern.enum";
 
 export type ParticipantEntityProps = {
     id: ProfileId;
@@ -30,6 +32,10 @@ export type ParticipantEntityProps = {
     abilities?: Ability[];
     /** Действующие бонусы. */
     effects?: ActiveEffect[];
+    /** Основное оружие — автоогонь (DODGEPOINT-38); нет — Single. */
+    primary?: WeaponLoadout;
+    /** До какого момента действует тап «взять оружие»; null — тапа не было. */
+    pickRequestedUntil?: Date | null;
     intent?: Intent | null;
     /** С какого момента участник без связи; null — на связи. */
     disconnectedAt?: Date | null;
@@ -76,6 +82,10 @@ export class ParticipantEntity {
         public lastIntentSeq: number,
         /** Счётчики за сессию в битве — строка рейтинга (DODGEPOINT-19). */
         public score: ParticipantScore,
+        /** Основное оружие — автоогонь (DODGEPOINT-38). */
+        public primary: WeaponLoadout = WeaponLoadout.create(WeaponPatternEnum.Single),
+        /** До какого момента действует тап «взять оружие» (DODGEPOINT-38). */
+        public pickRequestedUntil: Date | null = null,
     ) {
     }
 
@@ -100,6 +110,8 @@ export class ParticipantEntity {
             props.lastSeenAt ?? null,
             props.lastIntentSeq ?? 0,
             props.score ?? ParticipantScore.zero,
+            props.primary ?? WeaponLoadout.create(WeaponPatternEnum.Single),
+            props.pickRequestedUntil ?? null,
         );
     }
 
@@ -162,9 +174,44 @@ export class ParticipantEntity {
         return this.abilities.find(a => a.slot === slot) ?? null;
     }
 
-    /** Способность слота сработала: её шкала — в 0. */
-    abilityFired(slot: AbilitySlotEnum): void {
-        this.abilities = this.abilities.map(a => (a.slot === slot ? a.fired() : a));
+    /** Способность слота сработала в now: её шкала — в 0. */
+    abilityFired(slot: AbilitySlotEnum, now: Date | null = null): void {
+        this.abilities = this.abilities.map(a => (a.slot === slot ? a.fired(now) : a));
+    }
+
+    /** Тап «взять оружие» (DODGEPOINT-38) действует до until. */
+    requestPick(until: Date): void {
+        this.pickRequestedUntil = until;
+    }
+
+    hasPickRequest(now: Date): boolean {
+        return this.pickRequestedUntil !== null && now.getTime() < this.pickRequestedUntil.getTime();
+    }
+
+    /** Новое основное оружие; тап израсходован. */
+    equipPrimary(weapon: WeaponLoadout): void {
+        this.primary = weapon;
+        this.pickRequestedUntil = null;
+    }
+
+    /**
+     * Новое второстепенное оружие (DODGEPOINT-38) заменяет слот, который использовался
+     * (стрелял или получил оружие) раньше другого: последнее использованное остаётся.
+     * Оба не использовались — нижний. Заряд слота сохраняется; тап израсходован.
+     */
+    equipSecondary(weapon: WeaponLoadout, now: Date): AbilitySlotEnum | null {
+        const used = (a: Ability) => a.lastUsedAt?.getTime() ?? -Infinity;
+        const replaced = [...this.abilities].sort((a, b) =>
+            used(a) - used(b) || (a.slot === AbilitySlotEnum.Down ? -1 : 1))[0];
+
+        if (!replaced) {
+            return null;
+        }
+
+        this.abilities = this.abilities.map(a => (a.slot === replaced.slot ? a.armed(weapon, now) : a));
+        this.pickRequestedUntil = null;
+
+        return replaced.slot;
     }
 
     /** Действующий бонус вида kind или null. */
@@ -277,16 +324,18 @@ export class ParticipantEntity {
     }
 
     /**
-     * Сколько выстрелов автоогня накопилось за шаг длительностью dt, закончившийся в now.
+     * Сколько выстрелов автоогня накопилось за шаг длительностью dt, закончившийся в now
+     * (intervalMultiplier — паттерн основного оружия).
      * Готовность копится: следующий выстрел отсчитывается от момента предыдущего,
      * а не от времени шага, поэтому темп стрельбы не привязан к частоте тиков и
      * за один шаг может быть несколько выстрелов. Готовность из прошлого (простой
      * без цели) не копится дальше начала шага — залпа после паузы нет.
      */
-    takeAutoFireShots(now: Date, dt: number): number {
+    takeAutoFireShots(now: Date, dt: number, intervalMultiplier: number = 1): number {
         const nowMs = now.getTime();
-        // Бонус «пуля» (DODGEPOINT-37) делит интервал.
-        const intervalMs = this.weapon.autoFireInterval * 1000 / this.effectStrength(BonusKindEnum.FireRate, now, 1);
+        // Бонус «пуля» (DODGEPOINT-37) делит интервал; паттерн основного оружия (DODGEPOINT-38) — умножает.
+        const intervalMs = this.weapon.autoFireInterval * intervalMultiplier * 1000
+            / this.effectStrength(BonusKindEnum.FireRate, now, 1);
         let readyAt = Math.max(this.autoFireReadyAt.getTime(), nowMs - dt * 1000);
 
         if (readyAt > nowMs) {

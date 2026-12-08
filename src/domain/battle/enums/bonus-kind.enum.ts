@@ -19,6 +19,10 @@ export enum BonusKindEnum {
     Blast = "Blast",
     /** Магнит: тянет лутбоксы в радиусе strength. */
     Magnet = "Magnet",
+    /** Арена шире (DODGEPOINT-39): стена отодвигается на strength ед, сразу для всех. */
+    ArenaGrow = "ArenaGrow",
+    /** Арена уже (DODGEPOINT-39): стена придвигается на strength ед, сразу для всех. */
+    ArenaShrink = "ArenaShrink",
 }
 
 export default BonusKindEnum;

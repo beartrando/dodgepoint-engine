@@ -11,6 +11,8 @@ import Ability, {ChargeRates} from "./value-objects/ability.vo";
 import ActiveEffect from "./value-objects/active-effect.vo";
 import AbilitySlotEnum from "./enums/ability-slot.enum";
 import AbilityKindEnum from "./enums/ability-kind.enum";
+import WeaponLoadout from "./value-objects/weapon-loadout.vo";
+import WeaponPatternEnum from "./enums/weapon-pattern.enum";
 import BonusKindEnum from "./enums/bonus-kind.enum";
 import RarityEnum from "./enums/rarity.enum";
 import WeaponKindEnum from "./enums/weapon-kind.enum";
@@ -50,7 +52,7 @@ const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig
         [WeaponKindEnum.Basic]: {...domainBattleConfig.weapons[WeaponKindEnum.Basic], autoFireInterval: 1000, maxAimAngle: 45, projectileLifetime: 1000},
     },
     targeting: {switchMargin: 0.2},
-    ability: {...domainBattleConfig.ability, ...RATES, volley: {count: 5, spread: 10}},
+    ability: {...domainBattleConfig.ability, ...RATES},
     pickup: {...domainBattleConfig.pickup, spawnInterval: 0, targetMax: 0},
     ...overrides,
 });
@@ -91,7 +93,7 @@ const run = (domain: BattleDomain, fromMs: number, toMs: number, aim?: [ProfileI
 const charge = (battle: BattleEntity, id: ProfileId, slot: AbilitySlotEnum) => battle.participant(id)!.ability(slot)!.charge;
 
 describe("Ability: шкала заряда", () => {
-    const empty = () => Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot);
+    const empty = () => Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon);
 
     it("пассивно копится и останавливается на 50%", () => {
         expect(empty().charged(2, 0, RATES).charge).toBeCloseTo(0.2);
@@ -110,11 +112,11 @@ describe("Ability: шкала заряда", () => {
         const strong = empty().charged(0.5, 1, RATES).charge;
 
         expect(strong).toBeGreaterThan(weak);
-        expect(Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.5).charged(10, 1, RATES).isReady()).toBe(true);
+        expect(Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.5).charged(10, 1, RATES).isReady()).toBe(true);
     });
 
     it("заряд выше 50% без стика не убывает и пассивно не растёт; после срабатывания — 0", () => {
-        const high = Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.7);
+        const high = Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.7);
 
         expect(high.charged(5, 0, RATES).charge).toBeCloseTo(0.7);
         expect(high.fired().charge).toBe(0);
@@ -145,8 +147,8 @@ describe("Правый стик: способности", () => {
         const before = shots(battle, A).length;
 
         a.abilities = [
-            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.5),
-            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Volley, 0.2),
+            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.5),
+            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.2, WeaponLoadout.create(WeaponPatternEnum.Spread)),
         ];
 
         // Полное отклонение вверх: 1 ед/с, от 50% до 100% — 0.5 с.
@@ -165,8 +167,8 @@ describe("Правый стик: способности", () => {
         const before = shots(battle, A).length;
 
         battle.participant(A)!.abilities = [
-            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0),
-            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Volley, 0.95),
+            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0),
+            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.95, WeaponLoadout.create(WeaponPatternEnum.Spread)),
         ];
         run(domain, 0, 100, [A, new AimVector(0, -1)]);
 
@@ -179,7 +181,7 @@ describe("Правый стик: способности", () => {
 
         const before = shots(battle, A).length;
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.99)];
+        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
         b.state = ParticipantStateEnum.Left;
         run(domain, 0, 200, [A, new AimVector(0, 1)]);
 
@@ -197,13 +199,13 @@ describe("Правый стик: способности", () => {
         const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
         const direction = () => battle.projectiles[battle.projectiles.length - 1].velocity().normalize();
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.99)];
+        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
         run(domain, 0, 50, [A, new AimVector(1, 1)]);
 
         expect(direction().x).toBeCloseTo(Math.SQRT1_2);
         expect(direction().y).toBeCloseTo(-Math.SQRT1_2);
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.99)];
+        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
         run(domain, 50, 100, [A, new AimVector(-0.5, 1)]);
 
         expect(Math.atan2(direction().x, -direction().y) * 180 / Math.PI).toBeCloseTo(-22.5);
@@ -212,7 +214,7 @@ describe("Правый стик: способности", () => {
     it("стрельба правым стиком работает одновременно с движением левым", () => {
         const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Shot, 0.99)];
+        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
         stick(domain, A, new AimVector(0, 1), at(10), MoveVector.create(1, 0));
         domain.tick(at(50), 0.05);
 
@@ -258,7 +260,13 @@ describe("Лутбоксы и бонусы", () => {
         expect(table(0.8).rollRarity()).toBe(RarityEnum.Rare);
         expect(table(0.99).rollRarity()).toBe(RarityEnum.Epic);
         expect(table(0).rollBonus()).toBe(BonusKindEnum.Heart);
-        expect(table(0.999).rollBonus()).toBe(BonusKindEnum.Magnet);
+        expect(table(0.999).rollBonus()).toBe(BonusKindEnum.ArenaShrink); // последний по порядку
+    });
+
+    it("DODGEPOINT-39: арена шире / уже — сдвиг стены по редкости, на участника не действует", () => {
+        expect(new LootTable(fixed(0), loot, 10).arenaChange(BonusKindEnum.ArenaGrow, RarityEnum.Rare)).toBe(150);
+        expect(new LootTable(fixed(0), loot, 10).arenaChange(BonusKindEnum.ArenaShrink, RarityEnum.Epic)).toBe(-250);
+        expect(new LootTable(fixed(0), loot, 10).arenaChange(BonusKindEnum.Heart, RarityEnum.Epic)).toBe(0);
     });
 
     it("бонус с весом 0 не выпадает", () => {
@@ -294,7 +302,7 @@ describe("Лутбоксы и бонусы", () => {
         const events = domain.tick(at(50), 0.05);
 
         expect(a.lives.value).toBe(6);
-        expect(events).toContainEqual(expect.objectContaining({bonus: BonusKindEnum.Heart, rarity: RarityEnum.Common}));
+        expect(events).toContainEqual(expect.objectContaining({content: {kind: "Bonus", bonus: BonusKindEnum.Heart}, rarity: RarityEnum.Common}));
 
         battle.addPickup(box("p2"));
         domain.tick(at(100), 0.05);

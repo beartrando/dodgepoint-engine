@@ -33,6 +33,7 @@ export class BattleProtoMapper {
                     slot: LootProtoMapper.slot(a.slot),
                     kind: LootProtoMapper.ability(a.kind),
                     charge: a.charge,
+                    weapon: LootProtoMapper.weapon(a.weapon),
                 })),
                 effects: p.effects.filter(e => e.isActive(now)).map(e => battleProto.BattleEffect.create({
                     kind: LootProtoMapper.bonus(e.kind),
@@ -40,6 +41,7 @@ export class BattleProtoMapper {
                     until: e.until,
                     charges: e.charges,
                 })),
+                primary: LootProtoMapper.weapon(p.primary),
             })),
             projectiles: battle.projectiles.map(p => battleProto.BattleProjectile.create({
                 id: p.id.value,
@@ -48,6 +50,7 @@ export class BattleProtoMapper {
                 position: Vec2ProtoMapper.toProto(p.position()),
                 velocity: Vec2ProtoMapper.toProto(p.velocity()),
                 radius: p.radius.value,
+                pattern: LootProtoMapper.pattern(p.pattern),
             })),
             pickups: battle.pickups.map(p => battleProto.BattlePickup.create({
                 id: p.id.value,
@@ -56,6 +59,17 @@ export class BattleProtoMapper {
                 radius: p.radius.value,
                 rarity: LootProtoMapper.rarity(p.rarity),
                 velocity: Vec2ProtoMapper.toProto(p.velocity),
+                bonus: p.content.kind === "Bonus" ? LootProtoMapper.bonus(p.content.bonus) : undefined,
+                weapon: p.content.kind === "Weapon" ? LootProtoMapper.pattern(p.content.pattern) : undefined,
+                role: p.content.kind === "Weapon" ? LootProtoMapper.role(p.content.role) : undefined,
+            })),
+            beams: battle.beams.map(b => battleProto.BattleBeam.create({
+                id: b.id.value,
+                ownerId: b.ownerId.value,
+                from: Vec2ProtoMapper.toProto(b.from),
+                to: Vec2ProtoMapper.toProto(b.to),
+                width: b.width,
+                until: b.until,
             })),
             arenaRadius: battle.map.radius,
         });

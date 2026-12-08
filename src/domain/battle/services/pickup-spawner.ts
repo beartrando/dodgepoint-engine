@@ -2,6 +2,8 @@ import BattleEntity from "../battle.entity";
 import PickupEntity from "../entities/pickup.entity";
 import PickupKindEnum from "../enums/pickup-kind.enum";
 import RarityEnum from "../enums/rarity.enum";
+import BonusKindEnum from "../enums/bonus-kind.enum";
+import LootContent, {bonusContent} from "../value-objects/loot-content.vo";
 import Radius from "../value-objects/radius.vo";
 import SpawnPointResolver from "./spawn-point-resolver";
 import RandomSource from "./random-source";
@@ -27,12 +29,12 @@ export type PickupSpawnConfig = {
     spawnMinDistance: number;
 };
 
-/** Редкость нового лутбокса (LootTable). */
-export type RarityRoller = { rollRarity(): RarityEnum };
+/** Редкость и содержимое нового лутбокса (LootTable). */
+export type LootRoller = { rollRarity(): RarityEnum; rollContent(): LootContent };
 
 /**
  * Появление лутбоксов (DODGEPOINT-37) с адаптивным целевым числом на карте.
- * Редкость — по весам редкостей (RarityRoller); в очередной интервал лутбокс
+ * Редкость и содержимое — по весам (LootRoller); в очередной интервал лутбокс
  * появляется с вероятностью spawnChance.
  *
  * Цель растёт на eliminationStep за каждое окончательное выбывание (умирают часто —
@@ -44,7 +46,10 @@ export class PickupSpawner {
     constructor(
         private readonly spawnPointResolver: SpawnPointResolver,
         private readonly config: PickupSpawnConfig,
-        private readonly rarity: RarityRoller = {rollRarity: () => RarityEnum.Common},
+        private readonly loot: LootRoller = {
+            rollRarity: () => RarityEnum.Common,
+            rollContent: () => bonusContent(BonusKindEnum.Heart),
+        },
         private readonly random: RandomSource = {next: () => 0},
     ) {
     }
@@ -97,7 +102,8 @@ export class PickupSpawner {
             battle.addPickup(PickupEntity.create({
                 id: battle.nextPickupId(),
                 kind: PickupKindEnum.Lootbox,
-                rarity: this.rarity.rollRarity(),
+                rarity: this.loot.rollRarity(),
+                content: this.loot.rollContent(),
                 position: this.spawnPointResolver.resolve(
                     battle.map,
                     occupied,

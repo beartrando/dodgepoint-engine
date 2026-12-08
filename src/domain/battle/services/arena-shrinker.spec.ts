@@ -51,3 +51,53 @@ describe("BattleMap: текущий радиус стены", () => {
         }
     });
 });
+
+describe("ArenaShrinker: лутбоксы «арена шире / уже» (DODGEPOINT-39)", () => {
+    const BattleEntity = require("../battle.entity").default;
+    const BattleId = require("../value-objects/battle-id.vo").default;
+    const BattlePlayerIds = require("../value-objects/battle-player-ids.vo").default;
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    const at = (s: number) => new Date(t0.getTime() + s * 1000);
+    const bonus = new ArenaShrinker({shrinkDelay: 30, shrinkSpeed: 2, minRadius: 300, bonusSpeed: 100});
+    const battle = (radius = 800) => BattleEntity.create({
+        id: new BattleId("b1"),
+        playerIds: new BattlePlayerIds([new (require("../../profile/value-objects/profile-id.vo").default)("a")]),
+        map: BattleMap.create(2000, 2000, radius),
+        createdAt: at(-130), // по времени — 800
+    });
+
+    it("уже: стена плавно едет внутрь со скоростью bonusSpeed и встаёт на −150", () => {
+        const b = battle();
+        b.changeArena(-150);
+
+        bonus.apply(b, at(0), 1);
+        expect(b.map.radius).toBeCloseTo(700);
+        bonus.apply(b, at(1), 1);
+        // цель 650 − 2 (обычное сужение за 1 с)
+        expect(b.map.radius).toBeCloseTo(648);
+        expect(b.arenaPending).toBe(0);
+    });
+
+    it("шире: стена отодвигается, обычное сужение продолжается от нового радиуса", () => {
+        const b = battle();
+        b.changeArena(150);
+
+        bonus.apply(b, at(0), 10);
+        expect(b.map.radius).toBeCloseTo(950);
+        bonus.apply(b, at(10), 1);
+        expect(b.map.radius).toBeCloseTo(930);
+    });
+
+    it("не шире полной арены и не уже минимума; у полной «шире» не копится", () => {
+        const b = battle(950);
+        b.createdAt = at(-30); // по времени — 1000
+        b.changeArena(500);
+        bonus.apply(b, at(0), 100);
+        expect(b.map.radius).toBe(1000);
+        expect(b.arenaOffset).toBe(0);
+
+        b.changeArena(-5000);
+        bonus.apply(b, at(0), 100);
+        expect(b.map.radius).toBe(300);
+    });
+});

@@ -10,6 +10,8 @@ export type MoveProps = {
     aim: AimVector;
     /** Номер пакета от клиента (BattleMove.seq); 0 — не нумерован. */
     seq?: number;
+    /** Тап по правому стику: взять оружие из лутбокса (DODGEPOINT-38). */
+    pick?: boolean;
 };
 
 /**
@@ -23,11 +25,12 @@ export class BattleMove {
         public readonly move: MoveVector,
         public readonly aim: AimVector,
         public readonly seq: number,
+        public readonly pick: boolean,
     ) {
     }
 
     static create(props: MoveProps): BattleMove {
-        return new BattleMove(props.battleId, props.profileId, props.move, props.aim, props.seq ?? 0);
+        return new BattleMove(props.battleId, props.profileId, props.move, props.aim, props.seq ?? 0, props.pick ?? false);
     }
 }
 

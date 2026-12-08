@@ -1,16 +1,23 @@
 import BattleEntity from "../battle.entity";
 import BattleEvent from "../events/battle-event";
 import BattleEventTypeEnum from "../enums/battle-event-type.enum";
+import ParticipantEntity from "../entities/participant.entity";
+import PickupEntity from "../entities/pickup.entity";
 import ProjectileHitRule from "../rules/projectile-hit.rule";
 import PickupTouchRule from "../rules/pickup-touch.rule";
+import ProfileId from "../../profile/value-objects/profile-id.vo";
 import LootTable from "./loot-table";
 
 /**
- * Столкновения шага симуляции: попадания снарядов и подбор лутбоксов.
+ * Столкновения шага симуляции: попадания снарядов и лучей, подбор лутбоксов.
  * Снаряд поражает не больше одного участника и после попадания удаляется.
  * Снаряд, пролетевший сквозь неуязвимого участника, продолжает полёт.
+ * Луч лазера (DODGEPOINT-38) проходит насквозь и поражает каждого участника
+ * не больше одного раза за выстрел.
  * Попадание в щит (DODGEPOINT-37) снаряд гасит, но жизнь не отнимает и в
- * рейтинг не идёт. Подобранный лутбокс открывается: бонус сразу действует.
+ * рейтинг не идёт.
+ * Лутбокс с бонусом подбирается наездом — бонус сразу действует; с оружием
+ * (DODGEPOINT-38) — только если участник тапнул «взять» (hasPickRequest).
  */
 export class CollisionResolver {
     constructor(
@@ -23,6 +30,7 @@ export class CollisionResolver {
     resolve(battle: BattleEntity, now: Date, invulnerability: number): BattleEvent[] {
         return [
             ...this.resolveHits(battle, now, invulnerability),
+            ...this.resolveBeams(battle, now, invulnerability),
             ...this.resolvePickups(battle, now),
         ];
     }
@@ -39,41 +47,65 @@ export class CollisionResolver {
                 continue;
             }
 
-            const damaged = victim.hit(now, invulnerability);
             battle.removeProjectile(projectile.id);
+            events.push(...this.damage(battle, victim, projectile.ownerId, now, invulnerability));
+        }
 
-            if (!damaged) {
-                continue;
-            }
+        return events;
+    }
 
-            // Рейтинг (DODGEPOINT-19): входящее — цели; исходящее и выбивание — автору
-            // снаряда, если он ещё в битве (вышел или выбыл — его часть не засчитывается).
-            const owner = battle.participant(projectile.ownerId);
-            const ownerInRating = owner !== null && owner.isActive() && !owner.id.equals(victim.id);
+    private resolveBeams(battle: BattleEntity, now: Date, invulnerability: number): BattleEvent[] {
+        const events: BattleEvent[] = [];
 
-            victim.score = victim.score.withHitTaken();
-
-            if (ownerInRating) {
-                owner.score = owner.score.withHitDealt();
-
-                if (!victim.isActive()) {
-                    owner.score = owner.score.withElimination();
+        for (const beam of battle.beams) {
+            for (const victim of battle.activeParticipants()) {
+                if (
+                    victim.id.equals(beam.ownerId)
+                    || beam.hasHit(victim.id)
+                    || victim.isInvulnerable(now)
+                    || !beam.touches(victim.position, victim.radius.value)
+                ) {
+                    continue;
                 }
-            }
 
-            events.push({
-                type: BattleEventTypeEnum.ParticipantHit,
-                profileId: victim.id,
-                ownerId: projectile.ownerId,
-                livesLeft: victim.lives.value,
-            });
+                beam.markHit(victim.id);
+                events.push(...this.damage(battle, victim, beam.ownerId, now, invulnerability));
+            }
+        }
+
+        return events;
+    }
+
+    /** Попадание по victim от ownerId: жизни, рейтинг, события. Щит — без последствий. */
+    private damage(battle: BattleEntity, victim: ParticipantEntity, ownerId: ProfileId, now: Date, invulnerability: number): BattleEvent[] {
+        if (!victim.hit(now, invulnerability)) {
+            return [];
+        }
+
+        // Рейтинг (DODGEPOINT-19): входящее — цели; исходящее и выбивание — автору
+        // выстрела, если он ещё в битве (вышел или выбыл — его часть не засчитывается).
+        const owner = battle.participant(ownerId);
+        const ownerInRating = owner !== null && owner.isActive() && !owner.id.equals(victim.id);
+
+        victim.score = victim.score.withHitTaken();
+
+        if (ownerInRating) {
+            owner.score = owner.score.withHitDealt();
 
             if (!victim.isActive()) {
-                events.push({
-                    type: BattleEventTypeEnum.ParticipantEliminated,
-                    profileId: victim.id,
-                });
+                owner.score = owner.score.withElimination();
             }
+        }
+
+        const events: BattleEvent[] = [{
+            type: BattleEventTypeEnum.ParticipantHit,
+            profileId: victim.id,
+            ownerId,
+            livesLeft: victim.lives.value,
+        }];
+
+        if (!victim.isActive()) {
+            events.push({type: BattleEventTypeEnum.ParticipantEliminated, profileId: victim.id});
         }
 
         return events;
@@ -83,15 +115,21 @@ export class CollisionResolver {
         const events: BattleEvent[] = [];
 
         for (const pickup of [...battle.pickups]) {
-            const collector = battle.participants.find(
-                participant => this.pickupTouchRule.calculate(participant, pickup),
-            );
+            const collector = this.collector(battle, pickup, now);
 
             if (!collector) {
                 continue;
             }
 
-            const bonus = this.lootTable.open(collector, pickup.rarity, now);
+            const content = pickup.content;
+            let slot = null;
+
+            if (content.kind === "Weapon") {
+                slot = this.lootTable.equip(collector, content.pattern, content.role, pickup.rarity, now);
+            } else {
+                this.lootTable.apply(collector, content.bonus, pickup.rarity, now);
+                battle.changeArena(this.lootTable.arenaChange(content.bonus, pickup.rarity));
+            }
 
             battle.removePickup(pickup.id);
 
@@ -99,12 +137,37 @@ export class CollisionResolver {
                 type: BattleEventTypeEnum.PickupCollected,
                 profileId: collector.id,
                 pickupId: pickup.id,
-                bonus: bonus.kind,
-                rarity: bonus.rarity,
+                content,
+                rarity: pickup.rarity,
+                slot,
             });
         }
 
         return events;
+    }
+
+    /**
+     * Кто подбирает лутбокс: касающийся участник; оружие — только тапнувший «взять».
+     * Один тап — одно оружие: ближайшее из касающихся (тап расходуется при подборе).
+     */
+    private collector(battle: BattleEntity, pickup: PickupEntity, now: Date): ParticipantEntity | null {
+        const touching = battle.participants.filter(p => this.pickupTouchRule.calculate(p, pickup));
+
+        if (!pickup.isWeapon()) {
+            return touching[0] ?? null;
+        }
+
+        return touching.find(p => p.hasPickRequest(now) && this.isNearestWeapon(battle, p, pickup)) ?? null;
+    }
+
+    private isNearestWeapon(battle: BattleEntity, participant: ParticipantEntity, pickup: PickupEntity): boolean {
+        const distance = participant.position.distanceTo(pickup.position);
+
+        return !battle.pickups.some(other =>
+            other !== pickup
+            && other.isWeapon()
+            && this.pickupTouchRule.calculate(participant, other)
+            && participant.position.distanceTo(other.position) < distance);
     }
 }
 

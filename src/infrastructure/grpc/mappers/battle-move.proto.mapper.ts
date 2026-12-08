@@ -15,6 +15,7 @@ export class BattleMoveProtoMapper {
             intent: battleProto.BattleIntent.create({
                 move: Vec2ProtoMapper.toProto(move.move.value),
                 aim: battleProto.Vec2.create({x: move.aim.x, y: move.aim.y}),
+                pick: move.pick,
             }),
             seq: move.seq,
         });
@@ -30,6 +31,7 @@ export class BattleMoveProtoMapper {
             move: new MoveVector(Vec2ProtoMapper.toDomain(intent?.move)),
             aim: new AimVector(aim.x, aim.y),
             seq: move.seq ?? 0,
+            pick: intent?.pick ?? false,
         });
     }
 }

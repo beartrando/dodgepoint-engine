@@ -21,8 +21,8 @@ export class AbilityRunner {
             const ability = participant.ability(slot);
             const executor = ability ? this.executors[ability.kind] : undefined;
 
-            if (executor?.execute(battle, participant, now)) {
-                participant.abilityFired(slot);
+            if (ability && executor?.execute(battle, participant, ability, now)) {
+                participant.abilityFired(slot, now);
             }
         }
     }

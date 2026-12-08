@@ -6,7 +6,8 @@ import ProjectileOutOfMapRule from "../rules/projectile-out-of-map.rule";
 import BattleFinishRule from "../rules/battle-finish.rule";
 import BonusKindEnum from "../enums/bonus-kind.enum";
 import TargetSelector from "../services/target-selector";
-import ShootingService from "../services/shooting.service";
+import WeaponFirer from "../services/weapon-firer";
+import BeamTracker from "../services/beam-tracker";
 import CollisionResolver from "../services/collision-resolver";
 import PickupSpawner from "../services/pickup-spawner";
 import PendingDeparture from "../services/pending-departure";
@@ -39,10 +40,12 @@ export type BattleTickConfig = {
  *  1. Истечение намерений и бонусов.
  *  2. Применение намерений: скорость (с бонусом скорости), правый стик.
  *  3. Сужение арены, перемещение участников с ограничением картой, магниты тянут лутбоксы.
- *  4. Цели — ближайшие противники; стрельба: автоогонь по цели (мультивыстрел —
- *     веером) и способности, шкалы которых заполнились (DODGEPOINT-37).
- *  5. Движение снарядов, удаление истёкших и вышедших за карту.
- *  6. Попадания (щит поглощает) и подбор лутбоксов.
+ *  4. Цели — ближайшие противники; стрельба: автоогонь основным оружием по цели
+ *     (мультивыстрел — копиями веером) и способности, шкалы которых заполнились
+ *     (DODGEPOINT-37) — оружием слота (DODGEPOINT-38).
+ *  5. Движение снарядов (самонаводящиеся — к своей цели), удаление истёкших и
+ *     вышедших за карту; лучи лазеров — за стрелком, закончившиеся гаснут.
+ *  6. Попадания снарядов и лучей (щит поглощает) и подбор лутбоксов.
  *  7. Переназначение целей, адаптация числа лутбоксов к темпу выбываний,
  *     появление лутбоксов, проверка завершения.
  */
@@ -52,7 +55,8 @@ export class BattleTickOperation {
         private readonly projectileOutOfMapRule: ProjectileOutOfMapRule,
         private readonly finishRule: BattleFinishRule,
         private readonly targetSelector: TargetSelector,
-        private readonly shootingService: ShootingService,
+        private readonly firer: WeaponFirer,
+        private readonly beamTracker: BeamTracker,
         private readonly collisionResolver: CollisionResolver,
         private readonly pickupSpawner: PickupSpawner,
         private readonly pendingDeparture: PendingDeparture,
@@ -97,7 +101,7 @@ export class BattleTickOperation {
         }
 
         // 3. Сужение арены, перемещение, магниты
-        this.arenaShrinker.apply(entity, now);
+        this.arenaShrinker.apply(entity, now, dt);
 
         for (const participant of active) {
             participant.moveBy(dt, entity.map);
@@ -115,11 +119,11 @@ export class BattleTickOperation {
                 continue;
             }
 
-            const autoShots = participant.takeAutoFireShots(now, dt);
+            const autoShots = participant.takeAutoFireShots(now, dt, this.firer.primaryInterval(participant.primary));
             const multishot = participant.effectStrength(BonusKindEnum.Multishot, now, 1);
 
             for (let i = 0; i < autoShots; i++) {
-                this.shootingService.fan(entity, participant, target, now, multishot, this.config.multishotSpread);
+                this.firer.volley(entity, participant, target, now, participant.primary, multishot, this.config.multishotSpread);
             }
         }
 
@@ -130,14 +134,22 @@ export class BattleTickOperation {
             }
         }
 
-        // 5. Снаряды
+        // 5. Снаряды и лучи
+        const locate = (id: Parameters<typeof entity.participant>[0]) => {
+            const target = entity.participant(id);
+
+            return target?.isActive() ? target.position : null;
+        };
+
         for (const projectile of [...entity.projectiles]) {
-            projectile.advance(dt);
+            projectile.advance(dt, locate);
 
             if (projectile.isExpired(now) || this.projectileOutOfMapRule.calculate(projectile, entity.map)) {
                 entity.removeProjectile(projectile.id);
             }
         }
+
+        this.beamTracker.apply(entity, now);
 
         // 6. Столкновения
         const events: BattleEvent[] = [

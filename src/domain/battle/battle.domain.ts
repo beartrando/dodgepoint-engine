@@ -23,8 +23,8 @@ import BattleFinishRule from "./rules/battle-finish.rule";
 
 import SpawnPointResolver from "./services/spawn-point-resolver";
 import TargetSelector from "./services/target-selector";
-import TrajectoryFactory from "./services/trajectory-factory";
-import ShootingService from "./services/shooting.service";
+import WeaponFirer from "./services/weapon-firer";
+import BeamTracker from "./services/beam-tracker";
 import CollisionResolver from "./services/collision-resolver";
 import PickupSpawner from "./services/pickup-spawner";
 import ParticipantFactory from "./services/participant-factory";
@@ -33,8 +33,7 @@ import ArenaShrinker from "./services/arena-shrinker";
 import LootTable from "./services/loot-table";
 import Magnet from "./services/magnet";
 import AbilityRunner from "./services/abilities/ability-runner";
-import ShotAbility from "./services/abilities/shot.ability";
-import VolleyAbility from "./services/abilities/volley.ability";
+import WeaponAbility from "./services/abilities/weapon.ability";
 import AbilityKindEnum from "./enums/ability-kind.enum";
 import ProfileId from "../profile/value-objects/profile-id.vo";
 import RandomSource, {mathRandomSource} from "./services/random-source";
@@ -60,9 +59,9 @@ export const buildBattleOperations = (
     const statusStartedRule = new BattleStatusStartedRule();
     const finishRule = new BattleFinishRule();
     const targetSelector = new TargetSelector(config.targeting.switchMargin);
-    const lootTable = new LootTable(random, config.loot, config.participant.maxLives);
+    const lootTable = new LootTable(random, config.loot, config.participant.maxLives, config.patterns.kinds);
     const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup, lootTable, random);
-    const shooting = new ShootingService(new TrajectoryFactory());
+    const firer = new WeaponFirer(config.patterns);
     const participantFactory = new ParticipantFactory(spawnPointResolver, config);
     const pendingDeparture = new PendingDeparture(participantFactory);
 
@@ -83,6 +82,7 @@ export const buildBattleOperations = (
             statusStartedRule,
             new ParticipantActiveRule(),
             config.intentDuration,
+            config.pickWindow,
         ),
         leave: new BattleLeaveOperation(
             targetSelector,
@@ -95,15 +95,15 @@ export const buildBattleOperations = (
             new ProjectileOutOfMapRule(),
             finishRule,
             targetSelector,
-            shooting,
+            firer,
+            new BeamTracker(),
             new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule(), lootTable),
             pickupSpawner,
             pendingDeparture,
             new ArenaShrinker(config.arena),
             new AbilityRunner(
                 {
-                    [AbilityKindEnum.Shot]: new ShotAbility(shooting),
-                    [AbilityKindEnum.Volley]: new VolleyAbility(shooting, config.ability.volley),
+                    [AbilityKindEnum.Weapon]: new WeaponAbility(firer),
                 },
                 config.ability,
             ),

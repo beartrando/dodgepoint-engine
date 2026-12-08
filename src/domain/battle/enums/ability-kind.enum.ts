@@ -4,10 +4,8 @@
  * новое значение и свой исполнитель (AbilityExecutor), шкала и управление те же.
  */
 export enum AbilityKindEnum {
-    /** Дополнительный выстрел по цели. */
-    Shot = "Shot",
-    /** Веер снарядов в сторону цели. */
-    Volley = "Volley",
+    /** Выстрел оружием слота (DODGEPOINT-38): у верхнего и нижнего слота — своё оружие. */
+    Weapon = "Weapon",
 }
 
 export default AbilityKindEnum;

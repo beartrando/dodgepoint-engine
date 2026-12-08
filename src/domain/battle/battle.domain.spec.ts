@@ -965,6 +965,8 @@ describe("BattleDomain", () => {
         it("spawn by interval up to max count and give a life when collected", () => {
             const cfg = config({
                 pickup: {...domainBattleConfig.pickup, spawnInterval: 1, targetStart: 1, targetMin: 1, targetMax: 1, spawnMinDistance: 0},
+                // Только бонусы: оружие (DODGEPOINT-38) наездом не подбирается.
+                loot: {...domainBattleConfig.loot, content: {bonus: 1, primary: 0, secondary: 0}},
             });
             const {battle, domain} = startedBattle([[A, new Vec2(100, 100)], [B, new Vec2(1900, 1900)]], operations(cfg));
 
