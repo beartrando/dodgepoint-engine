@@ -4,8 +4,13 @@ import UseCaseInterface from "../interfaces/use-case.interface";
 import BattleService from "../../battle/service";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
+import BattleLeave from "../../../domain/battle/value-objects/battle-leave.vo";
 
-/** matchmaking.matched: старт битвы или добор игроков в идущую. */
+/**
+ * matchmaking.matched: старт битвы, добор игроков в идущую или явный выход
+ * (left_player_ids, TASK-19). Выход идёт тем же топиком, что и приём, поэтому
+ * не обгоняет его: вышедший выводится и из подключившихся, и из принятых.
+ */
 export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingProto.BattleMatched> {
     constructor(
         private readonly battleService: BattleService,
@@ -23,12 +28,22 @@ export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingP
         const battle = message.battle;
 
         try {
-            if (!battle?.id || !message.joinedPlayerIds?.length) {
+            if (!battle?.id) {
+                return;
+            }
+
+            const battleId = new BattleId(battle.id);
+
+            for (const profileId of message.leftPlayerIds ?? []) {
+                await this.battleService.leave(BattleLeave.create({battleId, profileId: new ProfileId(profileId)}));
+            }
+
+            if (!message.joinedPlayerIds?.length) {
                 return;
             }
 
             await this.battleService.matched({
-                battleId: new BattleId(battle.id),
+                battleId,
                 playerIds: (battle.playerIds ?? []).map(id => new ProfileId(id)),
                 botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
                 createdAt: battle.createdAt ? new Date(battle.createdAt) : new Date(),
