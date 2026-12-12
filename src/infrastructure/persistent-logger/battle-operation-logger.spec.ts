@@ -225,6 +225,14 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
             expect(logged[0]).toMatchObject({operation: BattleOperation.BattleCancelled, fields: {leader_id: null}});
         });
 
+        it("единственный участник — лидер и с нулевым счётом", () => {
+            const {logged, logger} = operationLogger();
+
+            logger.events(battleWith([[A, ParticipantScore.zero]]), [{type: BattleEventTypeEnum.BattleFinished}], new Date(2_000));
+
+            expect(logged[0].fields.leader_id).toBe(A.value);
+        });
+
         it("попадания и подборы не пишутся", () => {
             const {logged, logger} = operationLogger();
             const battle = battleWith([[A, ParticipantScore.zero], [B, ParticipantScore.zero]]);

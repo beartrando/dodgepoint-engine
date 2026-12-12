@@ -112,9 +112,6 @@ export class BattleOperationLogger {
             case BattleEventTypeEnum.BattleFinished:
             case BattleEventTypeEnum.BattleCancelled: {
                 const standings = BattleOperationLogger.standings(battle);
-                const leader = standings[0];
-                const hasLeader = leader !== undefined && (leader.eliminations > 0 || leader.hits_dealt > 0);
-
                 this.write(
                     event.type === BattleEventTypeEnum.BattleFinished
                         ? BattleOperation.BattleFinished
@@ -124,7 +121,7 @@ export class BattleOperationLogger {
                     at,
                     {
                         duration_ms: at.getTime() - battle.createdAt.getTime(),
-                        leader_id: hasLeader ? leader.profile_id : null,
+                        leader_id: BattleOperationLogger.leaderId(standings),
                         standings,
                     },
                 );
@@ -145,6 +142,22 @@ export class BattleOperationLogger {
         return battle.participants
             .map(participant => standing(battle, participant))
             .sort((a, b) => b.eliminations - a.eliminations || b.hits_dealt - a.hits_dealt);
+    }
+
+    /**
+     * Лидер — первый в итогах. Единственный участник — лидер при любом счёте;
+     * если участников несколько и никто ни разу не попал, лидера нет.
+     */
+    private static leaderId(standings: ParticipantStanding[]): string | null {
+        const [first, ...others] = standings;
+
+        if (!first) {
+            return null;
+        }
+
+        const scored = first.eliminations > 0 || first.hits_dealt > 0;
+
+        return others.length === 0 || scored ? first.profile_id : null;
     }
 
     private participantDetails(battle: BattleEntity, profileId: ProfileId): Record<string, unknown> {
