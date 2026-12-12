@@ -122,3 +122,31 @@ describe("BattleMatchedUseCase: боты и активные участники"
         expect(ids(battle.activePlayerIds())).toEqual(["bot-1", "human"]);
     });
 });
+
+describe("повтор matchmaking.matched после восстановления consumer (TASK-18)", () => {
+    const message = (joined: ProfileId[]): BattleMatched => ({
+        battleId: BATTLE_ID,
+        playerIds: [HUMAN, BOT_1],
+        botIds: [BOT_1],
+        createdAt: T0,
+        joined,
+    });
+
+    it("то же сообщение дважды — битва одна, подключившийся игрок не тронут", async () => {
+        const store = new MemoryStore();
+        const useCase = new BattleMatchedUseCase(store);
+
+        const first = await useCase.execute(message([HUMAN, BOT_1]), T0);
+        BattleDomain.of(first.battle).join(HUMAN, T0);
+        const before = first.battle.participant(HUMAN);
+
+        const second = await useCase.execute(message([HUMAN, BOT_1]), new Date(T0.getTime() + 5000));
+
+        expect(first.created).toBe(true);
+        expect(second.created).toBe(false);
+        expect(store.all()).toHaveLength(1);
+        expect(second.battle.participant(HUMAN)).toBe(before);
+        expect(second.battle.isPending(HUMAN)).toBe(false);
+        expect(second.battle.pending.map(p => p.id.value)).toEqual(["bot-1"]);
+    });
+});

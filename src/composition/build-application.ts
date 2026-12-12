@@ -149,7 +149,6 @@ function buildApplication() {
 
     const statusUseCase = new StatusUseCase();
     const livezUseCase = new LivezUseCase();
-    const readyzUseCase = new ReadyzUseCase();
 
     // Handlers
     const engineHandler = new EngineHandler(
@@ -179,6 +178,8 @@ function buildApplication() {
         jobService,
         cacheService,
     );
+
+    const readyzUseCase = new ReadyzUseCase(messageService);
 
     const healthHandler = new HealthHandler(
         healthUseCase,
