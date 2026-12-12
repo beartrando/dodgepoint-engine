@@ -46,6 +46,8 @@ export type BattleEntityProps = {
     /** Ещё не применённый сдвиг стены от подобранных лутбоксов, ед. */
     arenaPending?: number;
     arenaShownOffset?: number;
+    /** Тренировка (TASK-2); нет в снимках старого формата. */
+    training?: boolean;
 };
 
 const TERMINAL_STATUSES = [
@@ -98,6 +100,8 @@ export class BattleEntity {
         public arenaPending: number = 0,
         /** Сколько из arenaOffset уже дошло до стены (стена едет плавно). */
         public arenaShownOffset: number = 0,
+        /** Тренировка (TASK-2): боты двигаются, но не стреляют. */
+        readonly training: boolean = false,
     ) {
     }
 
@@ -122,6 +126,7 @@ export class BattleEntity {
             props.arenaOffset ?? 0,
             props.arenaPending ?? 0,
             props.arenaShownOffset ?? 0,
+            props.training ?? false,
         );
     }
 
@@ -197,6 +202,11 @@ export class BattleEntity {
                 this.botIds.push(botId);
             }
         }
+    }
+
+    /** Участник не стреляет: бот в тренировочной битве (TASK-2). */
+    holdsFire(profileId: ProfileId): boolean {
+        return this.training && this.botIds.some(id => id.equals(profileId));
     }
 
     isPending(profileId: ProfileId): boolean {

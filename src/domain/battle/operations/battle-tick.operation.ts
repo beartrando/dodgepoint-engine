@@ -44,6 +44,7 @@ export type BattleTickConfig = {
  *  4. Цели — ближайшие противники; стрельба: автоогонь основным оружием по цели
  *     (мультивыстрел — копиями веером) и способности, шкалы которых заполнились
  *     (DODGEPOINT-37) — оружием слота (DODGEPOINT-38).
+ *     Боты тренировочной битвы не стреляют (TASK-2).
  *  5. Движение снарядов (самонаводящиеся — к своей цели), удаление истёкших и
  *     вышедших за карту; лучи лазеров — за стрелком, закончившиеся гаснут.
  *  6. Попадания снарядов и лучей (щит поглощает) и подбор лутбоксов.
@@ -116,7 +117,9 @@ export class BattleTickOperation {
         // 4. Стрельба
         this.targetSelector.ensureTargets(entity);
 
-        for (const participant of active) {
+        const shooters = active.filter(p => !entity.holdsFire(p.id));
+
+        for (const participant of shooters) {
             const target = participant.targetId ? entity.participant(participant.targetId) : null;
 
             if (!target || !target.isActive()) {
@@ -132,7 +135,7 @@ export class BattleTickOperation {
         }
 
         // Шкалы копятся и без цели; сработать способность может только при цели.
-        for (const participant of active) {
+        for (const participant of shooters) {
             if (participant.isActive()) {
                 this.abilityRunner.run(entity, participant, now, dt);
             }

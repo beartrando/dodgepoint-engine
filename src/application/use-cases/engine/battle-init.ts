@@ -18,6 +18,8 @@ export type BattleMatched = {
     createdAt: Date;
     /** Кого принять: при старте — всех, кто в битве, при доборе — нового игрока. */
     joined: ProfileId[];
+    /** Тренировочная битва (TASK-2): боты не стреляют. */
+    training?: boolean;
 };
 
 export type BattleMatchedResult = BattleResult & {
@@ -57,6 +59,7 @@ export class BattleMatchedUseCase {
             botIds: [...matched.botIds],
             status: new BattleStatus(BattleStatusEnum.Matched),
             createdAt: matched.createdAt,
+            training: matched.training ?? false,
         });
 
         const events = BattleDomain.of(battle).init(matched.joined, now);

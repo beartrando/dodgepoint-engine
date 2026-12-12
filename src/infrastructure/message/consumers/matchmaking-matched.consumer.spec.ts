@@ -37,6 +37,17 @@ describe("MatchmakingMatchedConsumer (TASK-19)", () => {
         expect(calls).toEqual(["matched:b", "leave:battle-1:b"]);
     });
 
+    it("TASK-2: признак тренировки доходит до битвы, без него — обычная", async () => {
+        const {battleService, consumer} = setup();
+
+        await consumer.execute("matchmaking.matched", 0, [
+            {battle, joinedPlayerIds: ["a"], training: true} as any,
+            {battle, joinedPlayerIds: ["b"]} as any,
+        ]);
+
+        expect(battleService.matched.mock.calls.map(([m]) => m.training)).toEqual([true, false]);
+    });
+
     it("сообщение старого формата без left_player_ids — только приём", async () => {
         const {calls, consumer} = setup();
 

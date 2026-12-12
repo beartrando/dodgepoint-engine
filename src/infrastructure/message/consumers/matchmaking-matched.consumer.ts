@@ -48,6 +48,7 @@ export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingP
                 botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
                 createdAt: battle.createdAt ? new Date(battle.createdAt) : new Date(),
                 joined: message.joinedPlayerIds.map(id => new ProfileId(id)),
+                training: message.training === true,
             });
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {

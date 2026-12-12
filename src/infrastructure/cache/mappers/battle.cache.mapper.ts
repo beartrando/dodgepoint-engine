@@ -142,6 +142,8 @@ export interface BattleCacheObject {
     arenaOffset?: number;
     arenaPending?: number;
     arenaShownOffset?: number;
+    /** Тренировка; нет до TASK-2. */
+    training?: boolean;
     createdAt: string;
     finishedAt: string | null;
     sequence: number;
@@ -301,6 +303,7 @@ export class BattleCacheMapper {
             arenaOffset: battle.arenaOffset,
             arenaPending: battle.arenaPending,
             arenaShownOffset: battle.arenaShownOffset,
+            training: battle.training,
         };
     }
 
@@ -309,6 +312,7 @@ export class BattleCacheMapper {
             id: new BattleId(battle.id),
             playerIds: new BattlePlayerIds(battle.playerIds.map(id => new ProfileId(id))),
             botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
+            training: battle.training ?? false,
             status: StatusMapper.toDomain(battle.status),
             map: BattleMap.create(battle.map.width, battle.map.height, battle.map.radius),
             participants: battle.participants.map(p => ParticipantEntity.create({
