@@ -3,6 +3,7 @@ import BattleEvent from "../events/battle-event";
 import BattleEventTypeEnum from "../enums/battle-event-type.enum";
 import ProfileId from "../../profile/value-objects/profile-id.vo";
 import ParticipantFactory from "./participant-factory";
+import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
 
 /**
  * Принятый игрок так и не подключился (startTimeout) или ушёл до подключения:
@@ -16,7 +17,7 @@ export class PendingDeparture {
     ) {
     }
 
-    depart(entity: BattleEntity, profileId: ProfileId): BattleEvent {
+    depart(entity: BattleEntity, profileId: ProfileId, reason: ParticipantLeftReasonEnum): BattleEvent {
         entity.removePending(profileId);
 
         if (!entity.participant(profileId)) {
@@ -26,7 +27,7 @@ export class PendingDeparture {
             entity.addParticipant(participant);
         }
 
-        return {type: BattleEventTypeEnum.ParticipantLeft, profileId};
+        return {type: BattleEventTypeEnum.ParticipantLeft, profileId, reason};
     }
 }
 

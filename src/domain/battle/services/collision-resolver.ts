@@ -105,7 +105,7 @@ export class CollisionResolver {
         }];
 
         if (!victim.isActive()) {
-            events.push({type: BattleEventTypeEnum.ParticipantEliminated, profileId: victim.id});
+            events.push({type: BattleEventTypeEnum.ParticipantEliminated, profileId: victim.id, ownerId});
         }
 
         return events;

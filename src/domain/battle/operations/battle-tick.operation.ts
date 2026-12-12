@@ -14,6 +14,7 @@ import PendingDeparture from "../services/pending-departure";
 import ArenaShrinker from "../services/arena-shrinker";
 import AbilityRunner from "../services/abilities/ability-runner";
 import Magnet from "../services/magnet";
+import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
 
 export type BattleTickConfig = {
     maxSpeed: number;
@@ -76,18 +77,21 @@ export class BattleTickOperation {
         const leftEvents: BattleEvent[] = [];
 
         for (const participant of entity.activeParticipants()) {
-            if (
-                participant.isDisconnectedFor(now, this.config.disconnectTimeout)
-                || participant.isIdleFor(now, this.config.idleTimeout)
-            ) {
+            const reason = participant.isDisconnectedFor(now, this.config.disconnectTimeout)
+                ? ParticipantLeftReasonEnum.DisconnectTimeout
+                : participant.isIdleFor(now, this.config.idleTimeout)
+                    ? ParticipantLeftReasonEnum.IdleTimeout
+                    : null;
+
+            if (reason) {
                 participant.leave();
-                leftEvents.push({type: BattleEventTypeEnum.ParticipantLeft, profileId: participant.id});
+                leftEvents.push({type: BattleEventTypeEnum.ParticipantLeft, profileId: participant.id, reason});
             }
         }
 
         for (const pending of [...entity.pending]) {
             if (now.getTime() - pending.admittedAt.getTime() >= this.config.startTimeout * 1000) {
-                leftEvents.push(this.pendingDeparture.depart(entity, pending.id));
+                leftEvents.push(this.pendingDeparture.depart(entity, pending.id, ParticipantLeftReasonEnum.StartTimeout));
             }
         }
 

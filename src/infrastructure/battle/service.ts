@@ -29,6 +29,7 @@ import {
     BATTLE_JOIN_PATH,
     BATTLE_LEAVE_PATH,
 } from "../persistent-logger/stream-constant";
+import BattleOperationLogger from "../persistent-logger/battle-operation-logger";
 
 /** События, при которых битва публикуется в engine.battle_updated. */
 const LIFECYCLE_EVENTS = new Set<BattleEventTypeEnum>([
@@ -87,6 +88,8 @@ export class BattleService {
         private readonly updatedHeartbeat: number,
         private readonly propertiesInterval: number,
         private readonly metrics?: EngineMetrics,
+        /** Журнал операций битвы (battle-operations); нет — операции не пишутся. */
+        private readonly operations?: BattleOperationLogger,
     ) {
     }
 
@@ -122,6 +125,14 @@ export class BattleService {
         void this.messageLogger.logIn(result.created ? BATTLE_CREATE_PATH : BATTLE_ADMIT_PATH, request);
 
         if (result.created) {
+            this.operations?.created(result.battle, matched.joined, now);
+        } else if (!result.battle.isTerminal()) {
+            this.operations?.admitted(result.battle, matched.joined, now);
+        }
+
+        this.operations?.events(result.battle, result.events, now);
+
+        if (result.created) {
             const battleObject = BattleProtoMapper.toProto(result.battle, now);
 
             void this.messageLogger.logOut(BATTLE_CREATE_PATH, battleObject);
@@ -138,12 +149,20 @@ export class BattleService {
     async join(battleId: BattleId, profileId: ProfileId): Promise<boolean> {
         void this.messageLogger.logIn(BATTLE_JOIN_PATH, {battleId: battleId.value, profileId: profileId.value});
 
-        const result = await this.battleJoinUseCase.execute(battleId, profileId, new Date());
+        const now = new Date();
+        const result = await this.battleJoinUseCase.execute(battleId, profileId, now);
 
         if (!result) {
             void this.messageLogger.logOut(BATTLE_JOIN_PATH, {battleId: battleId.value, accepted: false});
+            this.operations?.joinRejected(battleId, profileId, "battle_not_found", now);
             return false;
         }
+
+        if (!result.accepted) {
+            this.operations?.joinRejected(battleId, profileId, "not_admitted", now);
+        }
+
+        this.operations?.events(result.battle, result.events, now);
 
         if (result.events.length) {
             const battleObject = this.publish(result, {updated: true, log: true});
@@ -167,12 +186,15 @@ export class BattleService {
     async leave(battleLeave: BattleLeave): Promise<void> {
         void this.messageLogger.logIn(BATTLE_LEAVE_PATH, BattleLeaveProtoMapper.toProto(battleLeave));
 
-        const result = await this.battleLeaveUseCase.execute(battleLeave, new Date());
+        const now = new Date();
+        const result = await this.battleLeaveUseCase.execute(battleLeave, now);
 
         if (!result) {
             this.terminated(battleLeave.battleId);
             return;
         }
+
+        this.operations?.events(result.battle, result.events, now);
 
         const battleObject = this.publish(result, {updated: result.events.length > 0, log: true});
 
@@ -182,7 +204,12 @@ export class BattleService {
     async disconnect(battleDisconnect: BattleDisconnect): Promise<void> {
         void this.messageLogger.logIn(BATTLE_DISCONNECT_PATH, BattleDisconnectProtoMapper.toProto(battleDisconnect));
 
-        await this.battleDisconnectUseCase.execute(battleDisconnect, new Date());
+        const now = new Date();
+        const battle = await this.battleDisconnectUseCase.execute(battleDisconnect, now);
+
+        if (battle && !battle.isTerminal()) {
+            this.operations?.disconnected(battle, battleDisconnect.profileId, now);
+        }
     }
 
     /**
@@ -201,6 +228,8 @@ export class BattleService {
             const heartbeatDue = now.getTime() - lastUpdatedAt >= this.updatedHeartbeat * 1000;
             const tick = (this.ticks.get(battleId) ?? 0) + 1;
             const worldTimeMs = (this.worldTimes.get(battleId) ?? 0) + dt * 1000;
+
+            this.operations?.events(result.battle, result.events, now);
 
             this.ticks.set(battleId, tick);
             this.worldTimes.set(battleId, worldTimeMs);

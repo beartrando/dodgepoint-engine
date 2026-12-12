@@ -6,6 +6,7 @@ import BattleStatusEnum from "../enums/battle-status.enum";
 import TargetSelector from "../services/target-selector";
 import BattleFinishRule from "../rules/battle-finish.rule";
 import PendingDeparture from "../services/pending-departure";
+import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
 
 /**
  * Участник выходит из боя.
@@ -38,10 +39,14 @@ export class BattleLeaveOperation {
         const participant = entity.participant(leave.profileId);
 
         if (entity.isPending(leave.profileId)) {
-            events.push(this.pendingDeparture.depart(entity, leave.profileId));
+            events.push(this.pendingDeparture.depart(entity, leave.profileId, ParticipantLeftReasonEnum.Left));
         } else if (participant?.isActive()) {
             participant.leave();
-            events.push({type: BattleEventTypeEnum.ParticipantLeft, profileId: participant.id});
+            events.push({
+                type: BattleEventTypeEnum.ParticipantLeft,
+                profileId: participant.id,
+                reason: ParticipantLeftReasonEnum.Left,
+            });
         } else {
             return [];
         }

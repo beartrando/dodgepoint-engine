@@ -10,6 +10,7 @@ import BattleDisconnect from "./value-objects/battle-disconnect.vo";
 import MoveVector from "./value-objects/move-vector.vo";
 import AimVector from "./value-objects/aim-vector.vo";
 import ParticipantStateEnum from "./enums/participant-state.enum";
+import ParticipantLeftReasonEnum from "./enums/participant-left-reason.enum";
 import BattleEventTypeEnum from "./enums/battle-event-type.enum";
 import WeaponKindEnum from "./enums/weapon-kind.enum";
 import ProfileId from "../profile/value-objects/profile-id.vo";
@@ -356,7 +357,7 @@ describe("BattleDomain", () => {
 
             const events = domain.tick(at(31_000), 0.05);
 
-            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: C});
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: C, reason: ParticipantLeftReasonEnum.StartTimeout});
             expect(battle.isPending(C)).toBe(false);
             // Запись LEFT: по ней matchmaking освобождает место.
             expect(battle.participant(C)!.state).toBe(ParticipantStateEnum.Left);
@@ -408,7 +409,7 @@ describe("BattleDomain", () => {
 
             const events = domain.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: C}), at(20));
 
-            expect(events).toEqual([{type: BattleEventTypeEnum.ParticipantLeft, profileId: C}]);
+            expect(events).toEqual([{type: BattleEventTypeEnum.ParticipantLeft, profileId: C, reason: ParticipantLeftReasonEnum.Left}]);
             expect(battle.isPending(C)).toBe(false);
             expect(battle.participant(C)!.state).toBe(ParticipantStateEnum.Left);
         });
@@ -643,7 +644,7 @@ describe("BattleDomain", () => {
             const events = domain.tick(at(100), 0.1);
 
             expect(b.state).toBe(ParticipantStateEnum.Eliminated);
-            expect(events.map(e => e.type)).toContain(BattleEventTypeEnum.ParticipantEliminated);
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantEliminated, profileId: B, ownerId: A});
             expect(events.map(e => e.type)).not.toContain(BattleEventTypeEnum.BattleFinished);
             expect(battle.status.value).toBe(BattleStatusEnum.Started);
         });
@@ -802,7 +803,7 @@ describe("BattleDomain", () => {
 
             const events = domain.tick(at(30_000), 0.05);
 
-            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: A});
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: A, reason: ParticipantLeftReasonEnum.DisconnectTimeout});
             expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
             expect(battle.status.value).toBe(BattleStatusEnum.Started);
         });
@@ -879,7 +880,7 @@ describe("BattleDomain", () => {
 
             const events = domain.tick(at(60_000), 0.05);
 
-            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: A});
+            expect(events).toContainEqual({type: BattleEventTypeEnum.ParticipantLeft, profileId: A, reason: ParticipantLeftReasonEnum.IdleTimeout});
             expect(battle.participant(A)!.state).toBe(ParticipantStateEnum.Left);
             expect(battle.participant(B)!.isActive()).toBe(true);
         });

@@ -1,8 +1,9 @@
 import Application from "../application/application";
 
-import {ElasticService, MessageLogger} from "@shared/persistent-logger";
+import {ElasticService, MessageLogger, OperationLogger} from "@shared/persistent-logger";
 import elasticConfig from "../infrastructure/persistent-logger/elastic.config";
 import messagesConfig from "../infrastructure/persistent-logger/persistent-logger-messages.config";
+import BattleOperationLogger from "../infrastructure/persistent-logger/battle-operation-logger";
 
 import HealthUseCase from "../application/use-cases/health/health";
 import LivezUseCase from "../application/use-cases/health/livez";
@@ -55,10 +56,15 @@ function buildApplication() {
     // Infrastructure
     const authService = new AuthService(authConfig);
 
-    // Elasticsearch: операции по баттлам + транспортные сообщения (in/out)
+    // Elasticsearch: операции битв — в индекс по умолчанию (ELASTIC_INDEX, battle-operations),
+    // транспортные сообщения in/out — в ELASTIC_MESSAGES_INDEX (service-messages).
     const elasticService = new ElasticService(elasticConfig);
 
     const messageLogger = new MessageLogger(elasticService, messagesConfig);
+
+    const battleOperationLogger = new BattleOperationLogger(
+        new OperationLogger(elasticService, {service: messagesConfig.service}),
+    );
 
 
     const cacheService = new CacheService(redisConfig);
@@ -130,6 +136,7 @@ function buildApplication() {
         battleServiceConfig.updatedHeartbeat,
         battleServiceConfig.propertiesInterval,
         engineMetrics,
+        battleOperationLogger,
     );
 
     // Цикл симуляции
