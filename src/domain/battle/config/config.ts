@@ -164,9 +164,9 @@ export const domainBattleConfig = {
      * Способность слота — выстрел его оружием (DODGEPOINT-38, loadout).
      */
     ability: {
-        passiveRate: env("BATTLE_ABILITY_PASSIVE_RATE", 0.05),
+        passiveRate: env("BATTLE_ABILITY_PASSIVE_RATE", 0.15),
         passiveCap: env("BATTLE_ABILITY_PASSIVE_CAP", 0.5),
-        activeRate: env("BATTLE_ABILITY_ACTIVE_RATE", 0.5),
+        activeRate: env("BATTLE_ABILITY_ACTIVE_RATE", 1.5),
         deadZone: env("BATTLE_ABILITY_DEAD_ZONE", 0.15),
     },
 
