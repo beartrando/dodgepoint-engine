@@ -22,6 +22,7 @@ describe("BattleService: время мира в снимке (DODGEPOINT-16)", (
     const service = new BattleService(
         {} as any, {} as any, {} as any, {} as any, {} as any,
         {execute: jest.fn().mockResolvedValue([{battle, events: []}])} as any,
+        {} as any,
         {enqueue: jest.fn()} as any,
         {broadcast} as any,
         {logIn: jest.fn(), logOut: jest.fn()} as any,

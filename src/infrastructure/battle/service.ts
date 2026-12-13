@@ -14,6 +14,7 @@ import BattleLeaveUseCase from "../../application/use-cases/engine/battle-leave"
 import BattleDisconnectUseCase from "../../application/use-cases/engine/battle-disconnect";
 import BattleTickUseCase, {TickPhases} from "../../application/use-cases/engine/battle-tick";
 import BattleResult from "../../application/use-cases/engine/battle-result";
+import BattleCloseUseCase from "../../application/use-cases/engine/battle-close";
 
 import BattleId from "../../domain/battle/value-objects/battle-id.vo";
 import ProfileId from "../../domain/profile/value-objects/profile-id.vo";
@@ -24,6 +25,7 @@ import BattleEventTypeEnum from "../../domain/battle/enums/battle-event-type.enu
 import EngineMetrics, {ParticipantKind, TickPhase} from "../telemetry/engine.metrics";
 import {
     BATTLE_ADMIT_PATH,
+    BATTLE_CLOSE_PATH,
     BATTLE_CREATE_PATH,
     BATTLE_DISCONNECT_PATH,
     BATTLE_JOIN_PATH,
@@ -64,7 +66,8 @@ type PublishOptions = {
  *  - состояние арены рассылается в BattleChannel на каждом шаге симуляции;
  *  - engine.battle_updated — на события жизненного цикла и раз в updatedHeartbeat
  *    секунд для идущей битвы (чтобы сервис battle не счёл её зависшей);
- *  - engine.battle_terminated — при завершении или отмене битвы;
+ *  - engine.battle_terminated — при завершении или отмене битвы, в том числе
+ *    по команде matchmaking.battle-close (TASK-32);
  *  - engine.battle_properties — свойства битвы (BattleProperties) раз в
  *    propertiesInterval секунд, при создании и при завершении битвы.
  * Выход и выбывание участника публикуются в engine.battle_updated — по ним
@@ -78,6 +81,7 @@ export class BattleService {
         private readonly battleLeaveUseCase: BattleLeaveUseCase,
         private readonly battleDisconnectUseCase: BattleDisconnectUseCase,
         private readonly battleTickUseCase: BattleTickUseCase,
+        private readonly battleCloseUseCase: BattleCloseUseCase,
         private readonly jobService: JobService,
         private readonly engineStreamContainer: EngineStreamContainer,
         private readonly messageLogger: MessageLogger,
@@ -199,6 +203,29 @@ export class BattleService {
         const battleObject = this.publish(result, {updated: result.events.length > 0, log: true});
 
         void this.messageLogger.logOut(BATTLE_LEAVE_PATH, battleObject);
+    }
+
+    /**
+     * Команда matchmaking завершить битву без людей (TASK-32). Битва завершается
+     * как обычно: последний снимок FINISHED уходит в BattleChannel (боты по нему
+     * забывают битву), публикуются battle_updated и battle_terminated. Битвы нет
+     * или она уже завершена — ничего не происходит.
+     */
+    async close(battleId: BattleId): Promise<void> {
+        void this.messageLogger.logIn(BATTLE_CLOSE_PATH, {battleId: battleId.value});
+
+        const now = new Date();
+        const result = await this.battleCloseUseCase.execute(battleId, now);
+
+        if (!result) {
+            return;
+        }
+
+        this.operations?.events(result.battle, result.events, now);
+
+        const battleObject = this.publish(result, {updated: true, log: true});
+
+        void this.messageLogger.logOut(BATTLE_CLOSE_PATH, battleObject);
     }
 
     async disconnect(battleDisconnect: BattleDisconnect): Promise<void> {

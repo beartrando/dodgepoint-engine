@@ -40,6 +40,8 @@ import MessageService from "../infrastructure/message/service";
 import messageConfig from "../infrastructure/message/configs/message.config";
 import messageConsumersConfig from "../infrastructure/message/configs/consumers.config";
 import MatchmakingMatchedConsumer from "../infrastructure/message/consumers/matchmaking-matched.consumer";
+import BattleCloseConsumer from "../infrastructure/message/consumers/battle-close.consumer";
+import BattleCloseUseCase from "../application/use-cases/engine/battle-close";
 import messageProducersConfig from "../infrastructure/message/configs/producers.config";
 
 import domainBattleConfig from "../domain/battle/config/config";
@@ -126,6 +128,7 @@ function buildApplication() {
         battleLeaveUseCase,
         battleDisconnectUseCase,
         battleTickUseCase,
+        new BattleCloseUseCase(battleStateStore),
         jobService,
         engineStreamContainer,
         messageLogger,
@@ -170,6 +173,13 @@ function buildApplication() {
     messageService.addConsumer(
         messageConsumersConfig.matchmakingMatched,
         matchmakingMatchedConsumer.execute.bind(matchmakingMatchedConsumer),
+    );
+
+    const battleCloseConsumer = new BattleCloseConsumer(battleService);
+
+    messageService.addConsumer(
+        messageConsumersConfig.battleClose,
+        battleCloseConsumer.execute.bind(battleCloseConsumer),
     );
 
     // Health

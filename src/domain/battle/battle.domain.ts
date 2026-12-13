@@ -195,6 +195,20 @@ export class BattleDomain {
         return this.operations.tick.execute(this.entity, now, dt);
     }
 
+    /**
+     * Завершение по команде matchmaking (TASK-32): в битве давно нет людей. Итог —
+     * как при обычном завершении: FINISHED. Завершённая битва не меняется.
+     */
+    close(now: Date): BattleEvent[] {
+        if (this.entity.isTerminal()) {
+            return [];
+        }
+
+        this.entity.finish(now);
+
+        return [{type: BattleEventTypeEnum.BattleFinished}];
+    }
+
     cancel(now: Date): BattleEvent[] {
         if (this.entity.isTerminal()) {
             return [];

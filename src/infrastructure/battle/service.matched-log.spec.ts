@@ -24,7 +24,7 @@ describe("BattleService: создание битвы и добор участн�
         const enqueue = jest.fn();
         const service = new BattleService(
             {execute: jest.fn().mockResolvedValue({battle, events: [], created})} as any,
-            {} as any, {} as any, {} as any, {} as any, {} as any,
+            {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
             {enqueue} as any,
             {broadcast: jest.fn()} as any,
             logger as any,

@@ -69,6 +69,7 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
             new BattleLeaveUseCase(store),
             new BattleDisconnectUseCase(store),
             new BattleTickUseCase(store, 1),
+            {} as any,
             {enqueue: jest.fn()} as any,
             {broadcast: jest.fn()} as any,
             {logIn: jest.fn(), logOut: jest.fn()} as any,
@@ -133,7 +134,7 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
         const store = new MemoryStateStore();
         const service = new BattleService(
             new BattleMatchedUseCase(store),
-            {} as any, {} as any, {} as any, {} as any, {} as any,
+            {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
             {enqueue: jest.fn()} as any,
             {broadcast: jest.fn()} as any,
             {logIn: jest.fn(), logOut: jest.fn()} as any,

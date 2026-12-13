@@ -44,6 +44,7 @@ describe("Телеметрия шага engine (DODGEPOINT-31)", () => {
                 return [{battle, events: []}];
             }),
         } as any,
+        {} as any,
         {enqueue: jest.fn()} as any,
         {broadcast: jest.fn()} as any,
         {logIn: jest.fn(), logOut: jest.fn()} as any,
