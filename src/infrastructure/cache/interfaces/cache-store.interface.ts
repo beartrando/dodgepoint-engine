@@ -14,6 +14,10 @@ export interface CacheStoreInterface<
 
     exists(id: TEntity["id"]): Promise<boolean>;
 
+    tombstone(id: TEntity["id"], ttl: number): Promise<void>;
+
+    hasTombstone(id: TEntity["id"]): Promise<boolean>;
+
     loadAll(): Promise<TEntity[]>;
 
     clear(): Promise<void>;

@@ -32,6 +32,9 @@ export type BattleMatchedResult = BattleResult & {
  * (порядок сообщений старта и добора не гарантирован, поэтому так же поступает
  * и сообщение добора); есть — игроки принимаются в неё. На поле игрок
  * появляется после своего BattleStart.
+ *
+ * Битва уже завершена и удалена (TASK-35): запоздалое сообщение (добор, поставленный
+ * в очередь до закрытия) её не воскрешает — null.
  */
 export class BattleMatchedUseCase {
     constructor(
@@ -39,8 +42,12 @@ export class BattleMatchedUseCase {
     ) {
     }
 
-    async execute(matched: BattleMatched, now: Date): Promise<BattleMatchedResult> {
+    async execute(matched: BattleMatched, now: Date): Promise<BattleMatchedResult | null> {
         const existing = await this.battleStateStore.get(matched.battleId);
+
+        if (!existing && await this.battleStateStore.isDeleted(matched.battleId)) {
+            return null;
+        }
 
         if (existing) {
             if (!existing.isTerminal()) {

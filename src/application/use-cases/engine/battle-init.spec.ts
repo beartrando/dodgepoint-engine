@@ -33,6 +33,10 @@ class MemoryStore implements CachedIdStateStoreInterface<BattleEntity> {
         this.items.delete(id.value);
     }
 
+    async isDeleted(): Promise<boolean> {
+        return false;
+    }
+
     async clear(): Promise<void> {
         this.items.clear();
     }

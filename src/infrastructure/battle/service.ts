@@ -125,6 +125,14 @@ export class BattleService {
 
         const result = await this.battleMatchedUseCase.execute(matched, now);
 
+        if (!result) {
+            // Битва уже завершена (TASK-35): запоздалый matched её не воскрешает.
+            void this.messageLogger.logIn(BATTLE_ADMIT_PATH, request);
+            this.operations?.admitRejected(matched.battleId, matched.joined, "battle_closed", now);
+            logger.warn({battleId: request.battleId, joined: request.joinedPlayerIds}, "matched for closed battle rejected");
+            return;
+        }
+
         // Создание битвы и добор участника в логе различаются (DODGEPOINT-35).
         void this.messageLogger.logIn(result.created ? BATTLE_CREATE_PATH : BATTLE_ADMIT_PATH, request);
 

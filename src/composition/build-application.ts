@@ -94,6 +94,7 @@ function buildApplication() {
 
     const battleStateStore = new CachedIdStateStore<BattleEntity>(
         battleCacheStore,
+        battleServiceConfig.closedTtl,
     );
 
     stateStoreService.register(

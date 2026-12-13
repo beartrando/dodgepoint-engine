@@ -86,6 +86,18 @@ export class CacheStore<
         );
     }
 
+    /**
+     * Отметка удалённой сущности на ttl секунд (TASK-35): отдельный ключ вне индекса,
+     * loadAll её не видит. Переживает перезапуск процесса.
+     */
+    async tombstone(id: TEntity['id'], ttl: number): Promise<void> {
+        await this.client.set(`${this.prefix}deleted:${id.value}`, "1", "EX", ttl);
+    }
+
+    async hasTombstone(id: TEntity['id']): Promise<boolean> {
+        return this.client.exists(`${this.prefix}deleted:${id.value}`).then(Boolean);
+    }
+
     async loadAll(): Promise<TEntity[]> {
         const ids = await this.client.smembers(
             this.index,

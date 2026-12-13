@@ -53,6 +53,7 @@ class MemoryStateStore implements CachedIdStateStoreInterface<BattleEntity> {
     async set(battle: BattleEntity) { this.battles.set(battle.id.value, battle); }
     async get(id: BattleId) { return this.battles.get(id.value) ?? null; }
     async delete(id: BattleId) { this.battles.delete(id.value); }
+    async isDeleted() { return false; }
     async clear() { this.battles.clear(); }
     async restore() { return this.all(); }
     all() { return [...this.battles.values()]; }

@@ -7,7 +7,11 @@ export interface CachedIdStateStoreInterface<
 
     get(id: TEntity["id"]): Promise<TEntity | null>;
 
+    /** Удалить; если хранилище помнит удалённые, id отмечается удалённым (TASK-35). */
     delete(id: TEntity["id"]): Promise<void>;
+
+    /** id был удалён недавно (в пределах срока хранения отметки). */
+    isDeleted(id: TEntity["id"]): Promise<boolean>;
 
     clear(): Promise<void>;
 

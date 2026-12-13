@@ -18,6 +18,11 @@ export const battleServiceConfig = {
      * в engine.battle_properties. По ним сервис battle отдаёт свойства клиентам.
      */
     propertiesInterval: Number(process.env.BATTLE_PROPERTIES_INTERVAL ?? 1),
+    /**
+     * Сколько секунд помнить завершённую битву (TASK-35): запоздалое
+     * matchmaking.matched для неё не создаёт битву заново. Отметка в Redis.
+     */
+    closedTtl: Number(process.env.BATTLE_CLOSED_TTL ?? 86400),
 };
 
 export default battleServiceConfig;

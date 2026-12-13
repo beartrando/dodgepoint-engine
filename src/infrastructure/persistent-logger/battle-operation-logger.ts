@@ -16,6 +16,7 @@ export enum BattleOperation {
     ParticipantAdmitted = "participant_admitted",
     ParticipantJoined = "participant_joined",
     ParticipantJoinRejected = "participant_join_rejected",
+    ParticipantAdmitRejected = "participant_admit_rejected",
     ParticipantDisconnected = "participant_disconnected",
     ParticipantLeft = "participant_left",
     ParticipantEliminated = "participant_eliminated",
@@ -64,6 +65,18 @@ export class BattleOperationLogger {
     /** BattleStart отклонён: битвы нет или игрок в неё не принят. */
     joinRejected(battleId: BattleId, profileId: ProfileId, reason: "battle_not_found" | "not_admitted", at: Date): void {
         this.write(BattleOperation.ParticipantJoinRejected, battleId, profileId, at, {reason});
+    }
+
+    /** matchmaking.matched отклонён (TASK-35): битва уже завершена. */
+    admitRejected(battleId: BattleId, joined: ProfileId[], reason: "battle_closed", at: Date): void {
+        if (!joined.length) {
+            this.write(BattleOperation.ParticipantAdmitRejected, battleId, null, at, {reason});
+            return;
+        }
+
+        for (const profileId of joined) {
+            this.write(BattleOperation.ParticipantAdmitRejected, battleId, profileId, at, {reason});
+        }
     }
 
     /** Связь с участником потеряна (BattleDisconnect); выйдет, если не вернётся. */
