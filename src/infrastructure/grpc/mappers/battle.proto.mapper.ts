@@ -6,6 +6,10 @@ import ParticipantStateProtoMapper from "./battle/participant-state.proto.mapper
 import WeaponKindProtoMapper from "./battle/weapon-kind.proto.mapper";
 import PickupKindProtoMapper from "./battle/pickup-kind.proto.mapper";
 import LootProtoMapper from "./battle/loot.proto.mapper";
+import ExitReasonProtoMapper from "./battle/exit-reason.proto.mapper";
+import domainBattleConfig from "../../../domain/battle/config/config";
+
+const SWORDS = domainBattleConfig.swords;
 
 export class BattleProtoMapper {
     /**
@@ -13,6 +17,7 @@ export class BattleProtoMapper {
      * не подключившиеся, не показываются.
      */
     static toProto(battle: BattleEntity, now: Date = new Date()): battleProto.BattleObject {
+        const closed = battle.isTerminal();
         return battleProto.BattleObject.create({
             id: battle.id.value,
             status: BattleStatusProtoMapper.toProto(battle.status),
@@ -37,6 +42,15 @@ export class BattleProtoMapper {
                     charges: e.charges,
                 })),
                 primary: LootProtoMapper.weapon(p.primary),
+                exitReason: ExitReasonProtoMapper.toProto(p, closed),
+                power: p.power,
+                swords: p.swords.map(s => battleProto.BattleSword.create({
+                    position: Vec2ProtoMapper.toProto(s.position(p.position, SWORDS.orbit)),
+                    radius: SWORDS.radius,
+                    health: s.health,
+                    maxHealth: SWORDS.health,
+                    angle: s.angle,
+                })),
             })),
             projectiles: battle.projectiles.map(p => battleProto.BattleProjectile.create({
                 id: p.id.value,
@@ -46,6 +60,7 @@ export class BattleProtoMapper {
                 velocity: Vec2ProtoMapper.toProto(p.velocity()),
                 radius: p.radius.value,
                 pattern: LootProtoMapper.pattern(p.pattern),
+                damage: p.damage,
             })),
             pickups: battle.pickups.map(p => battleProto.BattlePickup.create({
                 id: p.id.value,
@@ -57,6 +72,7 @@ export class BattleProtoMapper {
                 bonus: p.content.kind === "Bonus" ? LootProtoMapper.bonus(p.content.bonus) : undefined,
                 weapon: p.content.kind === "Weapon" ? LootProtoMapper.pattern(p.content.pattern) : undefined,
                 role: p.content.kind === "Weapon" ? LootProtoMapper.role(p.content.role) : undefined,
+                weaponType: p.content.kind === "Weapon" ? LootProtoMapper.type(p.content.type) : undefined,
             })),
             beams: battle.beams.map(b => battleProto.BattleBeam.create({
                 id: b.id.value,

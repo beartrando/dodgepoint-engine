@@ -5,6 +5,7 @@ import BeamId from "../../../domain/battle/value-objects/beam-id.vo";
 import WeaponRoleEnum from "../../../domain/battle/enums/weapon-role.enum";
 import {bonusContent, weaponContent} from "../../../domain/battle/value-objects/loot-content.vo";
 import BattleCacheMapper from "./battle.cache.mapper";
+import GameEnum from "../../../domain/battle/enums/game.enum";
 import BattleEntity from "../../../domain/battle/battle.entity";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import BattlePlayerIds from "../../../domain/battle/value-objects/battle-player-ids.vo";
@@ -342,7 +343,7 @@ describe("BattleCacheMapper и снимок: оружие, снаряды, лу�
     it("снимок для клиента: основное оружие, паттерн снаряда, луч, содержимое лутбоксов", () => {
         const proto = BattleProtoMapper.toProto(battle(), NOW);
 
-        expect(proto.participants[0].primary).toEqual({pattern: battleProto.WeaponPattern.PATTERN_SPIRAL, rarity: battleProto.Rarity.RARITY_EPIC});
+        expect(proto.participants[0].primary).toEqual({pattern: battleProto.WeaponPattern.PATTERN_SPIRAL, rarity: battleProto.Rarity.RARITY_EPIC, type: battleProto.WeaponType.WEAPON_TYPE_SHOOTING});
         expect(proto.projectiles.map(p => p.pattern)).toEqual([
             battleProto.WeaponPattern.PATTERN_ROCKET_SALVO,
             battleProto.WeaponPattern.PATTERN_WAVE,
@@ -356,5 +357,15 @@ describe("BattleCacheMapper и снимок: оружие, снаряды, лу�
             role: battleProto.WeaponRole.WEAPON_PRIMARY,
         });
         expect(proto.pickups[1].bonus).toBe(battleProto.BonusKind.BONUS_MAGNET);
+    });
+});
+
+describe("BattleCacheMapper: игра битвы (TASK-60)", () => {
+    it("Spin Sword Arena переживает кэш; старый снимок без поля — Dodgepoint", () => {
+        const battle = BattleEntity.create({id: new BattleId("b"), playerIds: new BattlePlayerIds([new ProfileId("a")]), game: GameEnum.SpinSword});
+        const cache = BattleCacheMapper.toPersistence(battle);
+
+        expect(BattleCacheMapper.toDomain(cache).swordsOnly()).toBe(true);
+        expect(BattleCacheMapper.toDomain({...cache, game: undefined}).game).toBe(GameEnum.Dodgepoint);
     });
 });

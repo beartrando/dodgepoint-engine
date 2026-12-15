@@ -3,6 +3,7 @@ import BonusKindEnum from "../../../../domain/battle/enums/bonus-kind.enum";
 import RarityEnum from "../../../../domain/battle/enums/rarity.enum";
 import WeaponPatternEnum from "../../../../domain/battle/enums/weapon-pattern.enum";
 import WeaponRoleEnum from "../../../../domain/battle/enums/weapon-role.enum";
+import WeaponTypeEnum from "../../../../domain/battle/enums/weapon-type.enum";
 import WeaponLoadout from "../../../../domain/battle/value-objects/weapon-loadout.vo";
 
 const BONUS: Record<BonusKindEnum, battleProto.BonusKind> = {
@@ -15,6 +16,7 @@ const BONUS: Record<BonusKindEnum, battleProto.BonusKind> = {
     [BonusKindEnum.Magnet]: battleProto.BonusKind.BONUS_MAGNET,
     [BonusKindEnum.ArenaGrow]: battleProto.BonusKind.BONUS_ARENA_GROW,
     [BonusKindEnum.ArenaShrink]: battleProto.BonusKind.BONUS_ARENA_SHRINK,
+    [BonusKindEnum.WeaponBoost]: battleProto.BonusKind.BONUS_WEAPON_BOOST,
 };
 
 const RARITY: Record<RarityEnum, battleProto.Rarity> = {
@@ -62,7 +64,14 @@ export class LootProtoMapper {
         return battleProto.BattleWeapon.create({
             pattern: LootProtoMapper.pattern(weapon.pattern),
             rarity: LootProtoMapper.rarity(weapon.rarity),
+            type: LootProtoMapper.type(weapon.type),
         });
+    }
+
+    static type(type: WeaponTypeEnum | undefined): battleProto.WeaponType {
+        return type === WeaponTypeEnum.Swords
+            ? battleProto.WeaponType.WEAPON_TYPE_SWORDS
+            : battleProto.WeaponType.WEAPON_TYPE_SHOOTING;
     }
 }
 

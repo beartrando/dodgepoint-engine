@@ -16,6 +16,11 @@ export class Lives {
         return new Lives(Math.max(0, this.value - 1));
     }
 
+    /** − count, не ниже 0. */
+    minus(count: number): Lives {
+        return new Lives(Math.max(0, this.value - Math.max(0, Math.floor(count))));
+    }
+
     increment(): Lives {
         return new Lives(this.value + 1);
     }

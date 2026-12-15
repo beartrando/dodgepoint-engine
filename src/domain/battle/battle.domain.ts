@@ -30,6 +30,7 @@ import PickupSpawner from "./services/pickup-spawner";
 import ParticipantFactory from "./services/participant-factory";
 import PendingDeparture from "./services/pending-departure";
 import ArenaShrinker from "./services/arena-shrinker";
+import SwordArena from "./services/sword-arena";
 import LootTable from "./services/loot-table";
 import Magnet from "./services/magnet";
 import TrainingArmory from "./services/training-armory";
@@ -57,7 +58,8 @@ export const buildBattleOperations = (
     const statusStartedRule = new BattleStatusStartedRule();
     const finishRule = new BattleFinishRule();
     const targetSelector = new TargetSelector(config.targeting.switchMargin);
-    const lootTable = new LootTable(random, config.loot, config.participant.maxLives, config.patterns.kinds);
+    const lootTable = new LootTable(random, config.loot, config.participant.maxLives, config.patterns.kinds, config.swords.health);
+    const swordArena = new SwordArena({...config.swords, pickupRadius: config.pickup.radius});
     const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup, lootTable, random);
     const firer = new WeaponFirer(config.patterns);
     const participantFactory = new ParticipantFactory(spawnPointResolver, config);
@@ -81,6 +83,7 @@ export const buildBattleOperations = (
                 perRow: config.training.armoryPerRow,
                 radius: config.pickup.radius,
             }),
+            config.swords.health,
         ),
         move: new BattleMoveOperation(
             statusStartedRule,
@@ -101,7 +104,7 @@ export const buildBattleOperations = (
             targetSelector,
             firer,
             new BeamTracker(),
-            new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule(), lootTable),
+            new CollisionResolver(new ProjectileHitRule(), new PickupTouchRule(), lootTable, swordArena),
             pickupSpawner,
             pendingDeparture,
             new ArenaShrinker(config.arena),
@@ -120,6 +123,7 @@ export const buildBattleOperations = (
                 startTimeout: config.participant.startTimeout,
                 multishotSpread: config.loot.multishotSpread * Math.PI / 180,
             },
+            swordArena,
         ),
     };
 };

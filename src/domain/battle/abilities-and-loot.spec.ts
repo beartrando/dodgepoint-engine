@@ -164,7 +164,7 @@ describe("Лутбоксы и бонусы", () => {
         expect(table(0.8).rollRarity()).toBe(RarityEnum.Rare);
         expect(table(0.99).rollRarity()).toBe(RarityEnum.Epic);
         expect(table(0).rollBonus()).toBe(BonusKindEnum.Heart);
-        expect(table(0.999).rollBonus()).toBe(BonusKindEnum.ArenaShrink); // последний по порядку
+        expect(table(0.999).rollBonus()).toBe(BonusKindEnum.WeaponBoost); // последний по порядку
     });
 
     it("DODGEPOINT-39: арена шире / уже — сдвиг стены по редкости, на участника не действует", () => {

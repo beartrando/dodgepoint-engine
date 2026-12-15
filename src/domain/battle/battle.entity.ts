@@ -12,6 +12,7 @@ import PickupEntity from "./entities/pickup.entity";
 import ProjectileId from "./value-objects/projectile-id.vo";
 import PickupId from "./value-objects/pickup-id.vo";
 import domainBattleConfig from "./config/config";
+import GameEnum from "./enums/game.enum";
 
 /**
  * Игрок, принятый из matchmaking, но ещё не подключившийся (BattleStart):
@@ -48,6 +49,8 @@ export type BattleEntityProps = {
     arenaShownOffset?: number;
     /** Тренировка (TASK-2); нет в снимках старого формата. */
     training?: boolean;
+    /** Игра (TASK-60); нет в снимках старого формата — Dodgepoint. */
+    game?: GameEnum;
 };
 
 const TERMINAL_STATUSES = [
@@ -102,6 +105,8 @@ export class BattleEntity {
         public arenaShownOffset: number = 0,
         /** Тренировка (TASK-2): боты двигаются, но не стреляют. */
         readonly training: boolean = false,
+        /** Игра (TASK-60): в Spin Sword Arena только мечи. */
+        readonly game: GameEnum = GameEnum.Dodgepoint,
     ) {
     }
 
@@ -127,7 +132,13 @@ export class BattleEntity {
             props.arenaPending ?? 0,
             props.arenaShownOffset ?? 0,
             props.training ?? false,
+            props.game ?? GameEnum.Dodgepoint,
         );
+    }
+
+    /** Spin Sword Arena (TASK-60): все мечники, оружие только мечи. */
+    swordsOnly(): boolean {
+        return this.game === GameEnum.SpinSword;
     }
 
     /** Лутбокс арены подобран (DODGEPOINT-39): стена сдвинется на delta ед. */

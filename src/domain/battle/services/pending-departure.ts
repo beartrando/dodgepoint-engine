@@ -23,7 +23,7 @@ export class PendingDeparture {
         if (!entity.participant(profileId)) {
             const participant = this.participantFactory.create(entity, profileId);
 
-            participant.leave();
+            participant.leave(reason);
             entity.addParticipant(participant);
         }
 

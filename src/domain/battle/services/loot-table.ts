@@ -5,15 +5,18 @@ import WeaponRoleEnum from "../enums/weapon-role.enum";
 import ParticipantEntity from "../entities/participant.entity";
 import ActiveEffect from "../value-objects/active-effect.vo";
 import WeaponLoadout from "../value-objects/weapon-loadout.vo";
-import LootContent, {bonusContent, weaponContent} from "../value-objects/loot-content.vo";
+import LootContent, {bonusContent, swordsContent, weaponContent} from "../value-objects/loot-content.vo";
 import {BonusConfig} from "../config/config";
 import RandomSource from "./random-source";
+
+/** Бонусы стрельбы: в Spin Sword Arena дают +1 меч (TASK-60). */
+export const SHOOTING_BONUSES: BonusKindEnum[] = [BonusKindEnum.FireRate, BonusKindEnum.Multishot, BonusKindEnum.Blast];
 
 export type LootConfig = {
     rarity: Record<RarityEnum, number>;
     bonuses: Record<BonusKindEnum, BonusConfig>;
     /** Веса содержимого: бонус, основное оружие (DODGEPOINT-38; второстепенного нет — TASK-61). */
-    content: {bonus: number; primary: number};
+    content: {bonus: number; primary: number; swords?: number};
 };
 
 /** Веса паттернов оружия в лутбоксах. */
@@ -32,6 +35,8 @@ export class LootTable {
         private readonly config: LootConfig,
         private readonly maxLives: number,
         private readonly patterns: PatternWeights = {} as PatternWeights,
+        /** Здоровье нового меча (TASK-56). */
+        private readonly swordHealth: number = 2,
     ) {
     }
 
@@ -39,11 +44,18 @@ export class LootTable {
         return this.pick(this.config.rarity) ?? RarityEnum.Common;
     }
 
-    rollContent(): LootContent {
+    /** swordsOnly — Spin Sword Arena (TASK-60): оружие в лутбоксах только мечи. */
+    rollContent(swordsOnly: boolean = false): LootContent {
         const category = this.pick({
             bonus: this.config.content.bonus,
             primary: this.config.content.primary,
+            swords: this.config.content.swords ?? 0,
         });
+
+        if (category === "swords" || (swordsOnly && category === "primary")) {
+            return swordsContent();
+        }
+
         const pattern = category === "bonus" || category === null ? null : this.rollPattern();
 
         if (!pattern) {
@@ -75,10 +87,18 @@ export class LootTable {
         return bonus === BonusKindEnum.ArenaGrow ? strength : -strength;
     }
 
-    /** Бонус редкости rarity сразу действует на участника. */
-    apply(participant: ParticipantEntity, bonus: BonusKindEnum, rarity: RarityEnum, now: Date): void {
+    /**
+     * Бонус редкости rarity сразу действует на участника. swordsOnly — Spin Sword Arena
+     * (TASK-60): скорострельность, мультивыстрел и взрыв действуют как усиление (+1 меч).
+     */
+    apply(participant: ParticipantEntity, bonus: BonusKindEnum, rarity: RarityEnum, now: Date, swordsOnly: boolean = false): void {
         const config = this.config.bonuses[bonus];
         const strength = config.strength[rarity];
+
+        if (bonus === BonusKindEnum.WeaponBoost || (swordsOnly && SHOOTING_BONUSES.includes(bonus))) {
+            participant.boost(this.swordHealth);
+            return;
+        }
 
         if (bonus === BonusKindEnum.Heart || config.duration <= 0) {
             if (bonus === BonusKindEnum.Heart) {
@@ -96,9 +116,9 @@ export class LootTable {
         }), now);
     }
 
-    /** Оружие в руки — новым основным. */
-    equip(participant: ParticipantEntity, pattern: WeaponPatternEnum, rarity: RarityEnum): void {
-        participant.equipPrimary(WeaponLoadout.create(pattern, rarity));
+    /** Оружие в руки — новым основным; мечи — по правилам TASK-56 (ParticipantEntity.equipPrimary). */
+    equip(participant: ParticipantEntity, pattern: WeaponPatternEnum, rarity: RarityEnum, swords: boolean = false): void {
+        participant.equipPrimary(swords ? WeaponLoadout.swords() : WeaponLoadout.create(pattern, rarity), this.swordHealth);
     }
 
     private weights<K extends string>(source: Record<K, {weight: number}>): Record<K, number> {

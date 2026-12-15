@@ -143,6 +143,7 @@ export class WeaponFirer {
                         length: this.config.laserLength,
                         width: this.config.laserWidth * power,
                         until: new Date(now.getTime() + this.config.laserDuration * 1000),
+                        damage: shooter.projectileDamage(),
                         offset: offset + fan(i),
                     }));
                 }
@@ -179,6 +180,7 @@ export class WeaponFirer {
             spawnedAt: shot.now,
             lifetime: shot.shooter.weapon.projectileLifetime,
             motion,
+            damage: shot.shooter.projectileDamage(),
         }));
     }
 }

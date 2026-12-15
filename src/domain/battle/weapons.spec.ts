@@ -1,3 +1,4 @@
+import WeaponTypeEnum from "./enums/weapon-type.enum";
 import BattleDomain, {buildBattleOperations} from "./battle.domain";
 import BattleEntity from "./battle.entity";
 import BattleId from "./value-objects/battle-id.vo";
@@ -322,11 +323,12 @@ describe("Оружие из лутбоксов", () => {
 describe("LootTable: содержимое по весам", () => {
     const table = (roll: number) => new LootTable(fixed(roll), domainBattleConfig.loot, 10, domainBattleConfig.patterns.kinds);
 
-    it("бонус (70 из 80), основное оружие (10 из 80); второстепенного не выпадает", () => {
+    it("бонус (70 из 84), стрельба (10 из 84), мечи (4 из 84); второстепенного не выпадает", () => {
         expect(table(0.1).rollContent().kind).toBe("Bonus");
-        expect(table(0.86).rollContent().kind).toBe("Bonus");
-        expect(table(0.9).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Primary});
-        expect(table(0.999).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Primary});
+        expect(table(0.83).rollContent().kind).toBe("Bonus");
+        expect(table(0.86).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Primary});
+        expect(table(0.86).rollContent()).not.toHaveProperty("type");
+        expect(table(0.999).rollContent()).toMatchObject({kind: "Weapon", type: WeaponTypeEnum.Swords});
     });
 
     it("паттерн с весом 0 не выпадает", () => {

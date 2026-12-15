@@ -22,6 +22,8 @@ export type ProjectileEntityProps = {
     previousPosition?: Vec2;
     /** Сколько секунд снаряд уже летит. */
     age?: number;
+    /** Урон (TASK-56): 1 + сила стрелка; после пробития меча — остаток. */
+    damage?: number;
 };
 
 /** Где цель самонаводящегося снаряда сейчас; нет цели — null. */
@@ -47,6 +49,7 @@ export class ProjectileEntity {
         readonly motion: ProjectileMotion,
         private _previousPosition: Vec2,
         public age: number,
+        public damage: number = 1,
     ) {
         if (speed < 0) {
             throw new Error("Projectile speed must be non-negative");
@@ -70,6 +73,7 @@ export class ProjectileEntity {
             props.motion ?? STRAIGHT,
             props.previousPosition ?? props.position,
             props.age ?? 0,
+            props.damage ?? 1,
         );
     }
 

@@ -8,6 +8,7 @@ import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import CachedIdStateStoreInterface
     from "../../../infrastructure/state-store/interfaces/cached-id-state-store.interface";
 import BattleResult from "./battle-result";
+import GameEnum from "../../../domain/battle/enums/game.enum";
 
 export type BattleMatched = {
     battleId: BattleId;
@@ -20,6 +21,8 @@ export type BattleMatched = {
     joined: ProfileId[];
     /** Тренировочная битва (TASK-2): боты не стреляют. */
     training?: boolean;
+    /** Игра (TASK-60): в Spin Sword Arena только мечи. */
+    game?: GameEnum;
 };
 
 export type BattleMatchedResult = BattleResult & {
@@ -67,6 +70,7 @@ export class BattleMatchedUseCase {
             status: new BattleStatus(BattleStatusEnum.Matched),
             createdAt: matched.createdAt,
             training: matched.training ?? false,
+            game: matched.game ?? GameEnum.Dodgepoint,
         });
 
         const events = BattleDomain.of(battle).init(matched.joined, now);

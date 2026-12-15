@@ -1,3 +1,4 @@
+import {isSwordsContent} from "./value-objects/loot-content.vo";
 import BattleEntity from "./battle.entity";
 import BattleDomain from "./battle.domain";
 import BattleMove from "./value-objects/battle-move.vo";
@@ -49,6 +50,8 @@ const shootersIn = (training: boolean) => {
                 seq: ms,
             }), at(ms));
         }
+        // Мечи (TASK-56) не подбираются: мечник не стреляет — тест про стрельбу.
+        battle.pickups = battle.pickups.filter(p => !isSwordsContent(p.content));
         domain.tick(at(ms), 0.05);
         battle.projectiles.forEach(p => shooters.add(p.ownerId.value));
         battle.beams.forEach(b => shooters.add(b.ownerId.value));

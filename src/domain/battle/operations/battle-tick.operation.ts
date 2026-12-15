@@ -13,6 +13,7 @@ import PickupSpawner from "../services/pickup-spawner";
 import PendingDeparture from "../services/pending-departure";
 import ArenaShrinker from "../services/arena-shrinker";
 import Magnet from "../services/magnet";
+import SwordArena from "../services/sword-arena";
 import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
 
 export type BattleTickConfig = {
@@ -66,6 +67,8 @@ export class BattleTickOperation {
         private readonly arenaShrinker: ArenaShrinker,
         private readonly magnet: Magnet,
         private readonly config: BattleTickConfig,
+        /** Мечи (TASK-56); нет — мечи не вращаются. */
+        private readonly swords?: SwordArena,
     ) {
     }
 
@@ -85,7 +88,7 @@ export class BattleTickOperation {
                     : null;
 
             if (reason) {
-                participant.leave();
+                participant.leave(reason);
                 leftEvents.push({type: BattleEventTypeEnum.ParticipantLeft, profileId: participant.id, reason});
             }
         }
@@ -113,11 +116,13 @@ export class BattleTickOperation {
         }
 
         this.magnet.apply(entity, now, dt);
+        this.swords?.spin(entity, dt);
 
         // 4. Стрельба
         this.targetSelector.ensureTargets(entity);
 
-        const shooters = active.filter(p => !entity.holdsFire(p.id));
+        // Мечник не стреляет (TASK-56).
+        const shooters = active.filter(p => !entity.holdsFire(p.id) && !p.isSwordsman());
 
         for (const participant of shooters) {
             const selected = participant.targetId ? entity.participant(participant.targetId) : null;

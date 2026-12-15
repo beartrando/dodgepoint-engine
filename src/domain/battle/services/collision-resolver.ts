@@ -7,6 +7,8 @@ import ProjectileHitRule from "../rules/projectile-hit.rule";
 import PickupTouchRule from "../rules/pickup-touch.rule";
 import ProfileId from "../../profile/value-objects/profile-id.vo";
 import LootTable from "./loot-table";
+import SwordArena from "./sword-arena";
+import {isSwordsContent} from "../value-objects/loot-content.vo";
 
 /**
  * Столкновения шага симуляции: попадания снарядов и лучей, подбор лутбоксов.
@@ -27,11 +29,20 @@ export class CollisionResolver {
         private readonly projectileHitRule: ProjectileHitRule,
         private readonly pickupTouchRule: PickupTouchRule,
         private readonly lootTable: LootTable,
+        /** Мечи (TASK-56); нет — мечи не сталкиваются. */
+        private readonly swords?: SwordArena,
     ) {
     }
 
     resolve(battle: BattleEntity, now: Date, invulnerability: number): BattleEvent[] {
+        // Мечи первыми: снаряд, погашенный мечом, игрока уже не заденет.
+        const swordEvents = this.swords?.resolve(
+            battle,
+            (victim, ownerId, damage) => this.damage(battle, victim, ownerId, now, invulnerability, damage),
+        ) ?? [];
+
         return [
+            ...swordEvents,
             ...this.resolveHits(battle, now, invulnerability),
             ...this.resolveBeams(battle, now, invulnerability),
             ...this.resolvePickups(battle, now),
@@ -51,7 +62,7 @@ export class CollisionResolver {
             }
 
             battle.removeProjectile(projectile.id);
-            events.push(...this.damage(battle, victim, projectile.ownerId, now, invulnerability));
+            events.push(...this.damage(battle, victim, projectile.ownerId, now, invulnerability, projectile.damage));
         }
 
         return events;
@@ -72,7 +83,7 @@ export class CollisionResolver {
                 }
 
                 beam.markHit(victim.id);
-                events.push(...this.damage(battle, victim, beam.ownerId, now, invulnerability));
+                events.push(...this.damage(battle, victim, beam.ownerId, now, invulnerability, beam.damage));
             }
         }
 
@@ -80,8 +91,8 @@ export class CollisionResolver {
     }
 
     /** Попадание по victim от ownerId: жизни, рейтинг, события. Щит — без последствий. */
-    private damage(battle: BattleEntity, victim: ParticipantEntity, ownerId: ProfileId, now: Date, invulnerability: number): BattleEvent[] {
-        if (!victim.hit(now, invulnerability)) {
+    private damage(battle: BattleEntity, victim: ParticipantEntity, ownerId: ProfileId, now: Date, invulnerability: number, amount: number = 1): BattleEvent[] {
+        if (!victim.isActive() || victim.isInvulnerable(now) || !victim.hit(now, invulnerability, amount)) {
             return [];
         }
 
@@ -129,10 +140,11 @@ export class CollisionResolver {
             const content = pickup.content;
 
             if (content.kind === "Weapon") {
-                this.lootTable.equip(collector, content.pattern, pickup.rarity);
+                // Spin Sword Arena (TASK-60): любое оружие — мечи.
+                this.lootTable.equip(collector, content.pattern, pickup.rarity, isSwordsContent(content) || battle.swordsOnly());
                 this.tookWeapon.add(collector);
             } else {
-                this.lootTable.apply(collector, content.bonus, pickup.rarity, now);
+                this.lootTable.apply(collector, content.bonus, pickup.rarity, now, battle.swordsOnly());
                 battle.changeArena(this.lootTable.arenaChange(content.bonus, pickup.rarity));
             }
 

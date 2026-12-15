@@ -27,15 +27,22 @@ import PickupId from "../../../domain/battle/value-objects/pickup-id.vo";
 import domainBattleConfig from "../../../domain/battle/config/config";
 import WeaponPatternEnum from "../../../domain/battle/enums/weapon-pattern.enum";
 import WeaponLoadout from "../../../domain/battle/value-objects/weapon-loadout.vo";
+import WeaponTypeEnum from "../../../domain/battle/enums/weapon-type.enum";
+import SwordEntity from "../../../domain/battle/entities/sword.entity";
 import LootContent from "../../../domain/battle/value-objects/loot-content.vo";
+import ParticipantLeftReasonEnum from "../../../domain/battle/enums/participant-left-reason.enum";
 import WeaponRoleEnum from "../../../domain/battle/enums/weapon-role.enum";
 import ProjectileMotion from "../../../domain/battle/value-objects/projectile-motion.vo";
 import BeamEntity from "../../../domain/battle/entities/beam.entity";
 import BeamId from "../../../domain/battle/value-objects/beam-id.vo";
+import GameEnum from "../../../domain/battle/enums/game.enum";
 
 type Vec2Cache = { x: number; y: number };
 
-type WeaponCache = { pattern: string; rarity: string };
+type WeaponCache = { pattern: string; rarity: string; type?: string };
+
+/** Меч (TASK-56). */
+type SwordCache = { angle: number; health: number; touching?: string[] };
 
 type MotionCache =
     | { kind: "Straight" }
@@ -73,6 +80,11 @@ type ParticipantCache = {
     /** Нет до DODGEPOINT-38 → стартовое основное оружие. */
     primary?: WeaponCache;
     pickRequestedUntil?: string | null;
+    /** Нет до TASK-58 → null. */
+    leftReason?: string | null;
+    /** TASK-56; нет — 0 и без мечей. */
+    power?: number;
+    swords?: SwordCache[];
     effects?: Array<{ kind: string; rarity: string; strength: number; until: string; charges: number }>;
     intent: IntentCache | null;
     /** Нет в снимках старого формата → 0. */
@@ -91,6 +103,8 @@ type ProjectileCache = {
     velocity?: Vec2Cache;
     motion?: MotionCache;
     age?: number;
+    /** TASK-56; нет — 1. */
+    damage?: number;
     speed: number;
     radius: number;
     spawnedAt: string;
@@ -107,6 +121,7 @@ type BeamCache = {
     until: string;
     offset: number;
     hitIds: string[];
+    damage?: number;
 };
 
 type PickupCache = {
@@ -142,6 +157,8 @@ export interface BattleCacheObject {
     arenaShownOffset?: number;
     /** Тренировка; нет до TASK-2. */
     training?: boolean;
+    /** Игра; нет до TASK-60 — Dodgepoint. */
+    game?: GameEnum;
     createdAt: string;
     finishedAt: string | null;
     sequence: number;
@@ -155,12 +172,14 @@ const toVec = (v: Vec2Cache): Vec2 => new Vec2(v.x, v.y);
 const date = (value: string | null): Date | null => (value ? new Date(value) : null);
 const aimCache = (aim: AimVector): AimCache => ({x: aim.x, y: aim.y, fire: {x: aim.fire.x, y: aim.fire.y}});
 const toAim = (aim: AimCache): AimVector => new AimVector(aim.x, aim.y, aim.fire ? new Vec2(aim.fire.x, aim.fire.y) : Vec2.zero);
-const weaponCache = (w: WeaponLoadout): WeaponCache => ({pattern: w.pattern, rarity: w.rarity});
+const weaponCache = (w: WeaponLoadout): WeaponCache => ({pattern: w.pattern, rarity: w.rarity, type: w.type});
 /** Паттерн из кэша; убранный (Ring, TASK-61) или неизвестный — Single. */
 const toPattern = (pattern: string | undefined): WeaponPatternEnum =>
     Object.values(WeaponPatternEnum).includes(pattern as WeaponPatternEnum) ? pattern as WeaponPatternEnum : WeaponPatternEnum.Single;
 const isBonus = (kind: string): boolean => Object.values(BonusKindEnum).includes(kind as BonusKindEnum);
-const toWeapon = (w: WeaponCache): WeaponLoadout => WeaponLoadout.create(toPattern(w.pattern), w.rarity as RarityEnum);
+const toWeapon = (w: WeaponCache): WeaponLoadout => w.type === WeaponTypeEnum.Swords
+    ? WeaponLoadout.swords()
+    : WeaponLoadout.create(toPattern(w.pattern), w.rarity as RarityEnum);
 /** Лутбокс из кэша жив, если его содержимое ещё есть в игре (TASK-61: нет второстепенного, Ring, «Энергии»). */
 const isLiveContent = (content: LootContent | undefined): boolean => !content
     || (content.kind === "Weapon"
@@ -221,6 +240,9 @@ export class BattleCacheMapper {
                 autoFireReadyAt: p.autoFireReadyAt.toISOString(),
                 primary: weaponCache(p.primary),
                 pickRequestedUntil: p.pickRequestedUntil?.toISOString() ?? null,
+                leftReason: p.leftReason,
+                power: p.power,
+                swords: p.swords.map(sw => ({angle: sw.angle, health: sw.health, touching: [...sw.touching]})),
                 effects: p.effects.map(e => ({
                     kind: e.kind,
                     rarity: e.rarity,
@@ -250,6 +272,7 @@ export class BattleCacheMapper {
                 velocity: vec(p.velocity()),
                 motion: motionCache(p.motion),
                 age: p.age,
+                damage: p.damage,
                 speed: p.speed,
                 radius: p.radius.value,
                 spawnedAt: p.spawnedAt.toISOString(),
@@ -265,6 +288,7 @@ export class BattleCacheMapper {
                 until: b.until.toISOString(),
                 offset: b.offset,
                 hitIds: b.hitIds.map(id => id.value),
+                damage: b.damage,
             })),
             pickups: battle.pickups.map(p => ({
                 id: p.id.value,
@@ -285,6 +309,7 @@ export class BattleCacheMapper {
             arenaPending: battle.arenaPending,
             arenaShownOffset: battle.arenaShownOffset,
             training: battle.training,
+            game: battle.game,
         };
     }
 
@@ -294,6 +319,7 @@ export class BattleCacheMapper {
             playerIds: new BattlePlayerIds(battle.playerIds.map(id => new ProfileId(id))),
             botIds: (battle.botIds ?? []).map(id => new ProfileId(id)),
             training: battle.training ?? false,
+            game: battle.game ?? GameEnum.Dodgepoint,
             status: StatusMapper.toDomain(battle.status),
             map: BattleMap.create(battle.map.width, battle.map.height, battle.map.radius),
             participants: battle.participants.map(p => ParticipantEntity.create({
@@ -313,6 +339,9 @@ export class BattleCacheMapper {
                 autoFireReadyAt: new Date(p.autoFireReadyAt),
                 primary: p.primary ? toWeapon(p.primary) : WeaponLoadout.create(domainBattleConfig.loadout.primary),
                 pickRequestedUntil: date(p.pickRequestedUntil ?? null),
+                leftReason: (p.leftReason as ParticipantLeftReasonEnum | null | undefined) ?? null,
+                power: p.power ?? 0,
+                swords: (p.swords ?? []).map(sw => new SwordEntity(sw.angle, sw.health, new Set(sw.touching ?? []))),
                 effects: (p.effects ?? []).filter(e => isBonus(e.kind)).map(e => ActiveEffect.create({
                     kind: e.kind as BonusKindEnum,
                     rarity: e.rarity as RarityEnum,
@@ -342,6 +371,7 @@ export class BattleCacheMapper {
                 velocity: toVec(p.velocity!),
                 motion: toMotion(p.motion),
                 age: p.age ?? 0,
+                damage: p.damage ?? 1,
                 speed: p.speed,
                 radius: new Radius(p.radius),
                 spawnedAt: new Date(p.spawnedAt),
@@ -357,6 +387,7 @@ export class BattleCacheMapper {
                 until: new Date(b.until),
                 offset: b.offset,
                 hitIds: b.hitIds.map(id => new ProfileId(id)),
+                damage: b.damage ?? 1,
             })),
             pickups: battle.pickups.filter(p => isLiveContent(p.content)).map(p => PickupEntity.create({
                 id: new PickupId(p.id),

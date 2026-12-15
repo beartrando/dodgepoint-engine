@@ -30,7 +30,7 @@ export type PickupSpawnConfig = {
 };
 
 /** Редкость и содержимое нового лутбокса (LootTable). */
-export type LootRoller = { rollRarity(): RarityEnum; rollContent(): LootContent };
+export type LootRoller = { rollRarity(): RarityEnum; rollContent(swordsOnly?: boolean): LootContent };
 
 /**
  * Появление лутбоксов (DODGEPOINT-37) с адаптивным целевым числом на карте.
@@ -103,7 +103,7 @@ export class PickupSpawner {
                 id: battle.nextPickupId(),
                 kind: PickupKindEnum.Lootbox,
                 rarity: this.loot.rollRarity(),
-                content: this.loot.rollContent(),
+                content: this.loot.rollContent(battle.swordsOnly()),
                 position: this.spawnPointResolver.resolve(
                     battle.map,
                     occupied,

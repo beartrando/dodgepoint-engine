@@ -6,6 +6,7 @@ import BattleStatusStartedRule from "../rules/battle-status-started.rule";
 import ParticipantFactory from "../services/participant-factory";
 import TargetSelector from "../services/target-selector";
 import TrainingArmory from "../services/training-armory";
+import WeaponLoadout from "../value-objects/weapon-loadout.vo";
 
 /** Итог подключения: принят ли игрок и что произошло в битве. */
 export type BattleJoinOutcome = {
@@ -29,6 +30,8 @@ export class BattleJoinOperation {
         private readonly targetSelector: TargetSelector,
         private readonly spawnInvulnerability: number,
         private readonly trainingArmory: TrainingArmory | null = null,
+        /** Здоровье меча (TASK-56): в Spin Sword Arena участник входит с одним мечом. */
+        private readonly swordHealth: number = 2,
     ) {
     }
 
@@ -57,6 +60,11 @@ export class BattleJoinOperation {
 
         participant.seen(now);
         entity.removePending(profileId);
+
+        // Spin Sword Arena (TASK-60): каждый вход — мечником с одним мечом.
+        if (entity.swordsOnly()) {
+            participant.equipPrimary(WeaponLoadout.swords(), this.swordHealth);
+        }
 
         if (existing) {
             entity.replaceInactiveParticipant(participant);

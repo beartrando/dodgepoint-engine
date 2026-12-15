@@ -12,6 +12,8 @@ import ParticipantScore from "../value-objects/participant-score.vo";
 import ActiveEffect from "../value-objects/active-effect.vo";
 import WeaponLoadout from "../value-objects/weapon-loadout.vo";
 import WeaponPatternEnum from "../enums/weapon-pattern.enum";
+import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
+import SwordEntity from "./sword.entity";
 
 export type ParticipantEntityProps = {
     id: ProfileId;
@@ -32,6 +34,12 @@ export type ParticipantEntityProps = {
     primary?: WeaponLoadout;
     /** До какого момента действует тап «взять оружие»; null — тапа не было. */
     pickRequestedUntil?: Date | null;
+    /** Почему вышел (state Left); null — не выходил (TASK-58). */
+    leftReason?: ParticipantLeftReasonEnum | null;
+    /** Сила оружия — число собранных усилений (TASK-56). */
+    power?: number;
+    /** Мечи мечника (TASK-56). */
+    swords?: SwordEntity[];
     intent?: Intent | null;
     /** С какого момента участник без связи; null — на связи. */
     disconnectedAt?: Date | null;
@@ -80,6 +88,15 @@ export class ParticipantEntity {
         public primary: WeaponLoadout = WeaponLoadout.create(WeaponPatternEnum.Single),
         /** До какого момента действует тап «взять оружие» (DODGEPOINT-38). */
         public pickRequestedUntil: Date | null = null,
+        /** Почему вышел (state Left); null — в бою или выбыл (TASK-58). */
+        public leftReason: ParticipantLeftReasonEnum | null = null,
+        /**
+         * Сила оружия (TASK-56): стрелок — урон снаряда 1 + power, мечник — мечей
+         * 1 + power. Смена типа оружия силу сохраняет.
+         */
+        public power: number = 0,
+        /** Мечи мечника (TASK-56); у стрелка пусто. */
+        public swords: SwordEntity[] = [],
     ) {
     }
 
@@ -105,6 +122,9 @@ export class ParticipantEntity {
             props.score ?? ParticipantScore.zero,
             props.primary ?? WeaponLoadout.create(WeaponPatternEnum.Single),
             props.pickRequestedUntil ?? null,
+            props.leftReason ?? null,
+            props.power ?? 0,
+            props.swords ?? [],
         );
     }
 
@@ -163,10 +183,82 @@ export class ParticipantEntity {
         return this.pickRequestedUntil !== null && now.getTime() < this.pickRequestedUntil.getTime();
     }
 
-    /** Новое основное оружие; тап израсходован. */
-    equipPrimary(weapon: WeaponLoadout): void {
-        this.primary = weapon;
+    /**
+     * Новое основное оружие; тап израсходован. Тип определяется последним подобранным
+     * оружием (TASK-56):
+     *  - мечи стрелку — мечник с 1 + power мечами;
+     *  - мечи мечнику — +1 меч (+1 сила);
+     *  - стрельба мечнику — стрелок, мечи исчезают, сила сохраняется.
+     * swordHealth — здоровье нового меча.
+     */
+    equipPrimary(weapon: WeaponLoadout, swordHealth: number = 2): void {
         this.pickRequestedUntil = null;
+
+        if (weapon.isSwords()) {
+            if (this.isSwordsman()) {
+                this.boost(swordHealth);
+                return;
+            }
+
+            this.primary = weapon;
+            this.swords = [];
+
+            for (let i = 0; i <= this.power; i++) {
+                this.addSword(swordHealth);
+            }
+            return;
+        }
+
+        this.primary = weapon;
+        this.swords = [];
+    }
+
+    isSwordsman(): boolean {
+        return this.primary.isSwords();
+    }
+
+    /** Усиление оружия (TASK-56): +1 сила; мечнику — ещё и +1 меч. */
+    boost(swordHealth: number = 2): void {
+        this.power++;
+
+        if (this.isSwordsman()) {
+            this.addSword(swordHealth);
+        }
+    }
+
+    /** Урон снаряда стрелка (TASK-56). */
+    projectileDamage(): number {
+        return 1 + this.power;
+    }
+
+    /** Меч сломан: убрать, сила — по оставшимся мечам (мечей = 1 + сила). */
+    breakSword(sword: SwordEntity): void {
+        this.swords = this.swords.filter(s => s !== sword);
+        this.power = Math.max(0, this.swords.length - 1);
+    }
+
+    /** Новый меч — посередине самого большого промежутка между мечами на орбите. */
+    private addSword(health: number): void {
+        const angles = this.swords.map(s => s.angle).sort((a, b) => a - b);
+        let angle = 0;
+
+        if (angles.length === 1) {
+            angle = angles[0] + Math.PI;
+        } else if (angles.length > 1) {
+            let best = -1;
+
+            for (let i = 0; i < angles.length; i++) {
+                const from = angles[i];
+                const to = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI;
+
+                if (to - from > best) {
+                    best = to - from;
+                    angle = from + (to - from) / 2;
+                }
+            }
+        }
+
+        this.swords = [...this.swords, new SwordEntity(angle, health)];
     }
 
 
@@ -259,10 +351,10 @@ export class ParticipantEntity {
     }
 
     /**
-     * Попадание снаряда: −1 жизнь, неуязвимость; при 0 жизней — выбывание.
-     * Щит поглощает попадание (заряд щита −1, жизни целы): возвращает false.
+     * Попадание: −damage жизней, неуязвимость; при 0 жизней — выбывание.
+     * Щит поглощает попадание целиком (заряд щита −1, жизни целы): возвращает false.
      */
-    hit(now: Date, invulnerability: number): boolean {
+    hit(now: Date, invulnerability: number, damage: number = 1): boolean {
         const shield = this.effect(BonusKindEnum.Shield, now);
 
         if (shield) {
@@ -272,7 +364,7 @@ export class ParticipantEntity {
             return false;
         }
 
-        this.lives = this.lives.decrement();
+        this.lives = this.lives.minus(damage);
         this.invulnerableUntil = new Date(now.getTime() + invulnerability * 1000);
 
         if (this.lives.isZero()) {
@@ -330,12 +422,15 @@ export class ParticipantEntity {
 
     eliminate(): void {
         this.state = ParticipantStateEnum.Eliminated;
+        this.swords = [];
         this.targetId = null;
         this.clearIntent();
     }
 
-    leave(): void {
+    leave(reason: ParticipantLeftReasonEnum = ParticipantLeftReasonEnum.Left): void {
         this.state = ParticipantStateEnum.Left;
+        this.swords = [];
+        this.leftReason = reason;
         this.targetId = null;
         this.clearIntent();
     }

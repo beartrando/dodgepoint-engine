@@ -21,6 +21,8 @@ export enum BonusKindEnum {
     ArenaGrow = "ArenaGrow",
     /** Арена уже (DODGEPOINT-39): стена придвигается на strength ед, сразу для всех. */
     ArenaShrink = "ArenaShrink",
+    /** Усиление оружия (TASK-56): +1 сила навсегда — стрелку +1 урон снаряда, мечнику +1 меч. */
+    WeaponBoost = "WeaponBoost",
 }
 
 export default BonusKindEnum;

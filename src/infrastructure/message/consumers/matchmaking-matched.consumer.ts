@@ -1,10 +1,12 @@
 import * as matchmakingProto from "../../../contracts/proto/matchmaking";
+import * as battleProto from "../../../contracts/proto/battle";
 import logger from "@shared/logger";
 import UseCaseInterface from "../interfaces/use-case.interface";
 import BattleService from "../../battle/service";
 import BattleId from "../../../domain/battle/value-objects/battle-id.vo";
 import ProfileId from "../../../domain/profile/value-objects/profile-id.vo";
 import BattleLeave from "../../../domain/battle/value-objects/battle-leave.vo";
+import GameEnum from "../../../domain/battle/enums/game.enum";
 
 /**
  * matchmaking.matched: старт битвы, добор игроков в идущую или явный выход
@@ -49,6 +51,7 @@ export class MatchmakingMatchedConsumer implements UseCaseInterface<matchmakingP
                 createdAt: battle.createdAt ? new Date(battle.createdAt) : new Date(),
                 joined: message.joinedPlayerIds.map(id => new ProfileId(id)),
                 training: message.training === true,
+                game: message.game === battleProto.Game.GAME_SPIN_SWORD ? GameEnum.SpinSword : GameEnum.Dodgepoint,
             });
         } catch (error) {
             logger.error(`[Kafka] Failed to process message`, {

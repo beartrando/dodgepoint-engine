@@ -1,3 +1,4 @@
+import {isSwordsContent} from "./value-objects/loot-content.vo";
 import BattleDomain from "./battle.domain";
 import BattleEntity from "./battle.entity";
 import BattleId from "./value-objects/battle-id.vo";
@@ -63,8 +64,9 @@ describe("Оружейная тренировки (TASK-55)", () => {
             return d.x * forward.x + d.y * forward.y;
         });
 
-        expect(boxes.map(p => p.content.kind === "Weapon" && p.content.pattern).sort())
+        expect(boxes.filter(p => !isSwordsContent(p.content)).map(p => p.content.kind === "Weapon" && p.content.pattern).sort())
             .toEqual(Object.values(WeaponPatternEnum).sort());
+        expect(boxes.filter(p => isSwordsContent(p.content))).toHaveLength(1);
         expect(boxes.every(p => entity.map.contains(p.position))).toBe(true);
 
         // Ряды: по perRow, первый — на armoryDistance перед игроком, следующий — дальше на шаг.
@@ -109,7 +111,7 @@ describe("Оружейная тренировки (TASK-55)", () => {
         entity.admit(HUMAN, T0);
         domain.join(HUMAN, T0);
 
-        expect(weapons(entity)).toHaveLength(Object.values(WeaponPatternEnum).length);
+        expect(weapons(entity)).toHaveLength(Object.values(WeaponPatternEnum).length + 1);
     });
 
     it("в обычной битве оружейной нет", () => {

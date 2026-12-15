@@ -13,6 +13,8 @@ export type BeamEntityProps = {
     /** Смещение направления относительно прицела стрелка, радианы (мультивыстрел). */
     offset?: number;
     hitIds?: ProfileId[];
+    /** Урон (TASK-56): 1 + сила стрелка. */
+    damage?: number;
 };
 
 /**
@@ -31,6 +33,9 @@ export class BeamEntity {
         readonly until: Date,
         readonly offset: number,
         public hitIds: ProfileId[],
+        readonly damage: number = 1,
+        /** Мечи, которые луч уже ранил (TASK-56): каждый — один раз за выстрел. */
+        readonly swordHits: Set<object> = new Set(),
     ) {
     }
 
@@ -45,6 +50,7 @@ export class BeamEntity {
             props.until,
             props.offset ?? 0,
             props.hitIds ?? [],
+            props.damage ?? 1,
         );
     }
 

@@ -227,6 +227,8 @@ export const domainBattleConfig = {
         content: {
             bonus: env("BATTLE_LOOT_BONUS", 70),
             primary: env("BATTLE_LOOT_PRIMARY_WEAPON", 10),
+            /** Оружие-мечи (TASK-56). */
+            swords: env("BATTLE_LOOT_SWORDS", 4),
         },
         /** Веса редкостей. */
         rarity: {
@@ -240,7 +242,8 @@ export const domainBattleConfig = {
         magnetSpeed: env("BATTLE_BONUS_MAGNET_SPEED", 220),
         bonuses: {
             [BonusKindEnum.Heart]: {
-                weight: env("BATTLE_BONUS_HEART_WEIGHT", 40),
+                // TASK-56: жизней на арене в 5 раз больше (было 40).
+                weight: env("BATTLE_BONUS_HEART_WEIGHT", 200),
                 duration: 0,
                 strength: {
                     [RarityEnum.Common]: env("BATTLE_BONUS_HEART_COMMON", 1),
@@ -321,7 +324,41 @@ export const domainBattleConfig = {
                     [RarityEnum.Epic]: env("BATTLE_BONUS_ARENA_SHRINK_EPIC", 250),
                 },
             },
+            // TASK-56: +1 сила навсегда; падает и со сломанного меча.
+            [BonusKindEnum.WeaponBoost]: {
+                weight: env("BATTLE_BONUS_WEAPON_BOOST_WEIGHT", 8),
+                duration: 0,
+                strength: {
+                    [RarityEnum.Common]: 1,
+                    [RarityEnum.Rare]: 1,
+                    [RarityEnum.Epic]: 1,
+                },
+            },
         } as Record<BonusKindEnum, BonusConfig>,
+    },
+
+    /**
+     * Вращающиеся мечи (TASK-56). Мечи вращаются вокруг владельца в одну сторону;
+     * в направлении правого стика — медленнее (залипание, щит).
+     */
+    swords: {
+        /** Радиус орбиты, ед от центра владельца. */
+        orbit: env("BATTLE_SWORD_ORBIT", 45),
+        /** Хитбокс меча. */
+        radius: env("BATTLE_SWORD_RADIUS", 9),
+        /** Здоровье меча. */
+        health: env("BATTLE_SWORD_HEALTH", 2),
+        /** За сколько секунд здоровье восстанавливается с нуля до полного. */
+        regenTime: env("BATTLE_SWORD_REGEN_TIME", 5),
+        /** Урон игроку при касании. */
+        damage: env("BATTLE_SWORD_DAMAGE", 2),
+        /** Скорость вращения без стика, оборотов в секунду. */
+        speed: env("BATTLE_SWORD_SPEED", 1),
+        /**
+         * Залипание: при полном отклонении стика скорость в его направлении
+         * × (1 − sticky), напротив — × (1 + sticky).
+         */
+        sticky: env("BATTLE_SWORD_STICKY", 0.75),
     },
 
     pickup: {
