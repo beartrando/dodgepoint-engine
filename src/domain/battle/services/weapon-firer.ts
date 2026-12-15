@@ -27,10 +27,20 @@ export type FiringConfig = {
 };
 
 /**
- * Направление выстрела: на цель, повёрнутое правым стиком (aim.x × максимальный
- * угол оружия) и ещё на offset радиан. > 0 — вправо, если смотреть на цель.
+ * Направление выстрела, повёрнутое ещё на offset радиан (> 0 — вправо, если смотреть
+ * по направлению). Правый стик задал направление (aim.fire, TASK-57) — в его сторону;
+ * иначе на цель, повёрнутое правым стиком (aim.x × максимальный угол оружия);
+ * ни того ни другого — null.
  */
-export const aimDirection = (shooter: ParticipantEntity, target: Vec2, offset: number = 0): Vec2 => {
+export const aimDirection = (shooter: ParticipantEntity, target: Vec2 | null, offset: number = 0): Vec2 | null => {
+    if (shooter.aim.isDirected) {
+        return shooter.aim.fire.normalize().rotate(offset);
+    }
+
+    if (!target) {
+        return null;
+    }
+
     let direction = target.sub(shooter.position);
 
     if (direction.isZero()) {
@@ -54,9 +64,14 @@ export class WeaponFirer {
         return this.config.kinds[weapon.pattern]?.primaryInterval ?? 1;
     }
 
-    fire(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity, now: Date, weapon: WeaponLoadout, offset: number = 0): void {
+    fire(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity | null, now: Date, weapon: WeaponLoadout, offset: number = 0): void {
         const pattern = this.config.kinds[weapon.pattern];
-        const forward = aimDirection(shooter, target.position, offset);
+        const forward = aimDirection(shooter, target?.position ?? null, offset);
+
+        if (!forward) {
+            return;
+        }
+
         const count = Math.max(1, Math.floor(pattern.count));
         const power = (this.config.rarity[weapon.rarity] ?? 1) * shooter.effectStrength(BonusKindEnum.Blast, now, 1);
         const shot = {
@@ -72,7 +87,6 @@ export class WeaponFirer {
             case WeaponPatternEnum.Triple:
                 for (let i = 0; i < count; i++) this.projectile(shot, shooter.position, forward.rotate(fan(i)));
                 break;
-            case WeaponPatternEnum.Ring:
             case WeaponPatternEnum.Cross:
                 for (let i = 0; i < count; i++) this.projectile(shot, shooter.position, forward.rotate(around(i)));
                 break;
@@ -88,7 +102,7 @@ export class WeaponFirer {
                 for (let i = 0; i < count; i++) {
                     this.projectile(shot, shooter.position, forward.rotate(fan(i)), {
                         kind: "Homing",
-                        targetId: target.id,
+                        targetId: target?.id ?? null,
                         turnRate: this.config.rocketTurnRate * DEG,
                     });
                 }
@@ -139,7 +153,7 @@ export class WeaponFirer {
     }
 
     /** copies выстрелов (мультивыстрел): соседние — через spread радиан. */
-    volley(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity, now: Date, weapon: WeaponLoadout, copies: number, spread: number): void {
+    volley(battle: BattleEntity, shooter: ParticipantEntity, target: ParticipantEntity | null, now: Date, weapon: WeaponLoadout, copies: number, spread: number): void {
         const n = Math.max(1, Math.floor(copies));
 
         for (let i = 0; i < n; i++) {

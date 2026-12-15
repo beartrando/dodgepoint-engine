@@ -1,7 +1,6 @@
 import ProfileId from "../../profile/value-objects/profile-id.vo";
 import Vec2 from "../../common/value-objects/vec2.vo";
 import ParticipantStateEnum from "../enums/participant-state.enum";
-import AbilitySlotEnum from "../enums/ability-slot.enum";
 import BonusKindEnum from "../enums/bonus-kind.enum";
 import Radius from "../value-objects/radius.vo";
 import Lives from "../value-objects/lives.vo";
@@ -10,7 +9,6 @@ import AimVector from "../value-objects/aim-vector.vo";
 import Intent from "../value-objects/intent.vo";
 import BattleMap from "../value-objects/battle-map.vo";
 import ParticipantScore from "../value-objects/participant-score.vo";
-import Ability, {ChargeRates} from "../value-objects/ability.vo";
 import ActiveEffect from "../value-objects/active-effect.vo";
 import WeaponLoadout from "../value-objects/weapon-loadout.vo";
 import WeaponPatternEnum from "../enums/weapon-pattern.enum";
@@ -28,8 +26,6 @@ export type ParticipantEntityProps = {
     targetId?: ProfileId | null;
     aim?: AimVector;
     autoFireReadyAt?: Date;
-    /** Способности по слотам (DODGEPOINT-37). */
-    abilities?: Ability[];
     /** Действующие бонусы. */
     effects?: ActiveEffect[];
     /** Основное оружие — автоогонь (DODGEPOINT-38); нет — Single. */
@@ -67,8 +63,6 @@ export class ParticipantEntity {
         public targetId: ProfileId | null,
         public aim: AimVector,
         public autoFireReadyAt: Date,
-        /** Способности по слотам со шкалами заряда (DODGEPOINT-37). */
-        public abilities: Ability[],
         /** Действующие временные бонусы, не больше одного каждого вида. */
         public effects: ActiveEffect[],
         public intent: Intent | null,
@@ -103,7 +97,6 @@ export class ParticipantEntity {
             props.targetId ?? null,
             props.aim ?? AimVector.zero,
             props.autoFireReadyAt ?? EPOCH,
-            props.abilities ?? [],
             props.effects ?? [],
             props.intent ?? null,
             props.connected === false ? props.disconnectedAt ?? null : null,
@@ -140,43 +133,25 @@ export class ParticipantEntity {
 
     /**
      * Применить активное намерение: скорость и правый стик.
-     * Разгон и смена направления — мгновенно (скорость = move × maxSpeed × бонус скорости).
+     * Целевая скорость — move × maxSpeed × бонус скорости.
+     * Разгон и смена направления — плавно (TASK-54): скорость движется к целевой не
+     * быстрее acceleration ед/с за секунду; acceleration ≤ 0 — мгновенно. Быстрее
+     * предела (бонус скорости кончился) не бывает: лишнее срезается сразу.
      * Остановка — плавно (DODGEPOINT-15): если двигаться не нужно (намерения нет,
      * истекло или пустое — сигнал остановки), скорость гасится на deceleration ед/с
      * за секунду, пока не станет 0. deceleration ≤ 0 — мгновенная остановка.
      */
-    applyIntent(maxSpeed: number, dt: number = 0, deceleration: number = 0, now: Date = EPOCH): void {
-        const speed = maxSpeed * this.effectStrength(BonusKindEnum.Speed, now, 1);
+    applyIntent(maxSpeed: number, dt: number = 0, deceleration: number = 0, now: Date = EPOCH, acceleration: number = 0): void {
+        // Бонус скорости поднимает и предел, и ускорение: с нуля до предела и обратно —
+        // за то же время, с бонусом или без (TASK-54).
+        const boost = this.effectStrength(BonusKindEnum.Speed, now, 1);
+        const speed = maxSpeed * boost;
         const target = this.intent ? this.intent.move.value.scale(speed) : Vec2.zero;
 
-        this.velocity = target.isZero() ? this.slowDown(dt, deceleration) : target;
+        this.velocity = target.isZero()
+            ? this.slowDown(dt, deceleration * boost)
+            : this.speedUp(target, speed, dt, acceleration * boost);
         this.aim = this.intent ? this.intent.aim : AimVector.zero;
-    }
-
-    /**
-     * Зарядить шкалы способностей за dt по правому стику (вверх — Up, вниз — Down;
-     * бонус энергии ускоряет обе). Возвращает слоты, шкалы которых заполнены.
-     */
-    chargeAbilities(dt: number, rates: ChargeRates, now: Date): AbilitySlotEnum[] {
-        const multiplier = this.effectStrength(BonusKindEnum.Charge, now, 1);
-
-        this.abilities = this.abilities.map(ability => ability.charged(
-            dt,
-            ability.slot === AbilitySlotEnum.Up ? this.aim.up : this.aim.down,
-            rates,
-            multiplier,
-        ));
-
-        return this.abilities.filter(a => a.isReady()).map(a => a.slot);
-    }
-
-    ability(slot: AbilitySlotEnum): Ability | null {
-        return this.abilities.find(a => a.slot === slot) ?? null;
-    }
-
-    /** Способность слота сработала в now: её шкала — в 0. */
-    abilityFired(slot: AbilitySlotEnum, now: Date | null = null): void {
-        this.abilities = this.abilities.map(a => (a.slot === slot ? a.fired(now) : a));
     }
 
     /** Тап «взять оружие» (DODGEPOINT-38) действует до until. */
@@ -194,25 +169,6 @@ export class ParticipantEntity {
         this.pickRequestedUntil = null;
     }
 
-    /**
-     * Новое второстепенное оружие (DODGEPOINT-38) заменяет слот, который использовался
-     * (стрелял или получил оружие) раньше другого: последнее использованное остаётся.
-     * Оба не использовались — нижний. Заряд слота сохраняется; тап израсходован.
-     */
-    equipSecondary(weapon: WeaponLoadout, now: Date): AbilitySlotEnum | null {
-        const used = (a: Ability) => a.lastUsedAt?.getTime() ?? -Infinity;
-        const replaced = [...this.abilities].sort((a, b) =>
-            used(a) - used(b) || (a.slot === AbilitySlotEnum.Down ? -1 : 1))[0];
-
-        if (!replaced) {
-            return null;
-        }
-
-        this.abilities = this.abilities.map(a => (a.slot === replaced.slot ? a.armed(weapon, now) : a));
-        this.pickRequestedUntil = null;
-
-        return replaced.slot;
-    }
 
     /** Действующий бонус вида kind или null. */
     effect(kind: BonusKindEnum, now: Date): ActiveEffect | null {
@@ -242,6 +198,18 @@ export class ParticipantEntity {
     }
 
     /** Скорость после торможения за dt; ≤ 0 — стоим. */
+    private speedUp(target: Vec2, limit: number, dt: number, acceleration: number): Vec2 {
+        if (acceleration <= 0) {
+            return target;
+        }
+
+        const delta = target.sub(this.velocity);
+        const step = acceleration * dt;
+        const next = delta.length() <= step ? target : this.velocity.add(delta.normalize().scale(step));
+
+        return next.length() > limit ? next.normalize().scale(limit) : next;
+    }
+
     private slowDown(dt: number, deceleration: number): Vec2 {
         const speed = this.velocity.length();
         const next = deceleration > 0 ? speed - deceleration * dt : 0;

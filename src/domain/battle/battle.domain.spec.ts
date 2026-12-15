@@ -1,4 +1,7 @@
 import BattleDomain, {buildBattleOperations, BattleOperations} from "./battle.domain";
+import ActiveEffect from "./value-objects/active-effect.vo";
+import BonusKindEnum from "./enums/bonus-kind.enum";
+import RarityEnum from "./enums/rarity.enum";
 import BattleEntity from "./battle.entity";
 import BattleId from "./value-objects/battle-id.vo";
 import BattlePlayerIds from "./value-objects/battle-player-ids.vo";
@@ -429,12 +432,12 @@ describe("BattleDomain", () => {
         const SPEED = domainBattleConfig.participant.maxSpeed;
         const STOP_TIME = 0.2;
 
-        /** Битва с явными сроком намерения 1 с и временем остановки 0.2 с. */
-        const movingBattle = () => startedBattle(
+        /** Битва с явными сроком намерения 1 с, временем остановки 0.2 с и разгоном startTime. */
+        const movingBattle = (startTime = 0) => startedBattle(
             [[A, new Vec2(500, 500)], [B, new Vec2(1500, 1500)]],
             operations(config({
                 intentDuration: 1,
-                participant: {...config().participant, stopTime: STOP_TIME},
+                participant: {...config().participant, stopTime: STOP_TIME, startTime},
             })),
         );
 
@@ -488,16 +491,103 @@ describe("BattleDomain", () => {
             expect(battle.participant(A)!.position.x).toBeCloseTo(stoppedAt);
         });
 
-        it("разгон и смена направления — мгновенно", () => {
-            const {battle, domain} = movingBattle();
+        describe("плавный разгон (TASK-54)", () => {
+            const START_TIME = 0.2;
 
-            domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
-            ticks(domain, 0, 50);
-            expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED);
+            it("с места до полной скорости — за время разгона, а не за один тик", () => {
+                const {battle, domain} = movingBattle(START_TIME);
 
-            domain.move(move(A, {move: MoveVector.create(-1, 0)}), at(50));
-            ticks(domain, 50, 100);
-            expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED);
+                domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                ticks(domain, 0, 50);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED * 0.25);
+
+                ticks(domain, 50, 150);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED * 0.75);
+
+                ticks(domain, 150, 250);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED);
+            });
+
+            it("разворот — плавно через ноль; скорость не выше предела", () => {
+                const {battle, domain} = movingBattle(START_TIME);
+                const speeds: number[] = [];
+
+                domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                ticks(domain, 0, 300);
+                domain.move(move(A, {move: MoveVector.create(-1, 0)}), at(300));
+
+                ticks(domain, 300, 350);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED * 0.75);
+
+                for (let t = 350; t < 800; t += 50) {
+                    ticks(domain, t, t + 50);
+                    speeds.push(battle.participant(A)!.velocity.length());
+                }
+
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED);
+                expect(Math.max(...speeds)).toBeLessThanOrEqual(SPEED + 1e-9);
+            });
+
+            it("поворот на 90° и диагональ: скорость не превышает предел", () => {
+                const {battle, domain} = movingBattle(START_TIME);
+
+                domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                ticks(domain, 0, 300);
+                domain.move(move(A, {move: MoveVector.create(0, 1)}), at(300));
+
+                for (let t = 300; t < 700; t += 50) {
+                    ticks(domain, t, t + 50);
+                    expect(battle.participant(A)!.velocity.length()).toBeLessThanOrEqual(SPEED + 1e-9);
+                }
+
+                expect(battle.participant(A)!.velocity.y).toBeCloseTo(SPEED);
+
+                domain.move(move(A, {move: MoveVector.create(1, 1)}), at(700));
+                ticks(domain, 700, 1000);
+                expect(battle.participant(A)!.velocity.length()).toBeCloseTo(SPEED);
+            });
+
+            it("с молнией — тоже за время разгона до своего (большего) предела, тормозит за время остановки", () => {
+                const {battle, domain} = movingBattle(START_TIME);
+                const a = battle.participant(A)!;
+
+                a.addEffect(ActiveEffect.create({kind: BonusKindEnum.Speed, rarity: RarityEnum.Common, strength: 1.5, until: at(60_000)}), T0);
+                domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                ticks(domain, 0, 100);
+                expect(a.velocity.x).toBeCloseTo(SPEED * 1.5 * 0.5);
+
+                ticks(domain, 100, 250);
+                expect(a.velocity.x).toBeCloseTo(SPEED * 1.5);
+
+                domain.move(move(A), at(250));
+                ticks(domain, 250, 300);
+                expect(a.velocity.x).toBeCloseTo(SPEED * 1.5 * (1 - 0.05 / STOP_TIME));
+
+                ticks(domain, 300, 450);
+                expect(a.velocity.isZero()).toBe(true);
+            });
+
+            it("путь за время почти не зависит от частоты тиков", () => {
+                const path = (stepMs: number) => {
+                    const {battle, domain} = movingBattle(START_TIME);
+                    const from = battle.participant(A)!.position.x;
+
+                    domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                    for (let t = stepMs; t <= 600; t += stepMs) {
+                        domain.tick(at(t), stepMs / 1000);
+                    }
+
+                    return battle.participant(A)!.position.x - from;
+                };
+
+                // Точно: разгон 0.2 с (половина пути на полной скорости) + 0.4 с на полной.
+                const exact = SPEED * (START_TIME / 2 + 0.4);
+
+                // Погрешность шага не больше v·dt/2 и убывает с dt.
+                expect(Math.abs(path(50) - exact)).toBeLessThanOrEqual(SPEED * 0.05 / 2 + 1e-6);
+                expect(Math.abs(path(25) - exact)).toBeLessThanOrEqual(SPEED * 0.025 / 2 + 1e-6);
+                expect(Math.abs(path(50) - path(25))).toBeLessThan(SPEED * 0.03);
+            });
         });
 
         it("выбывание останавливает сразу, без торможения", () => {

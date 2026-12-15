@@ -2,7 +2,6 @@ import BattleEventTypeEnum from "../enums/battle-event-type.enum";
 import ProfileId from "../../profile/value-objects/profile-id.vo";
 import PickupId from "../value-objects/pickup-id.vo";
 import RarityEnum from "../enums/rarity.enum";
-import AbilitySlotEnum from "../enums/ability-slot.enum";
 import LootContent from "../value-objects/loot-content.vo";
 import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
 
@@ -20,7 +19,7 @@ export type BattleEvent =
     | { type: BattleEventTypeEnum.ParticipantEliminated; profileId: ProfileId; ownerId: ProfileId }
     | { type: BattleEventTypeEnum.ParticipantLeft; profileId: ProfileId; reason: ParticipantLeftReasonEnum }
     /** slot — второстепенное оружие встало в этот слот (DODGEPOINT-38). */
-    | { type: BattleEventTypeEnum.PickupCollected; profileId: ProfileId; pickupId: PickupId; content: LootContent; rarity: RarityEnum; slot?: AbilitySlotEnum | null };
+    | { type: BattleEventTypeEnum.PickupCollected; profileId: ProfileId; pickupId: PickupId; content: LootContent; rarity: RarityEnum };
 
 export const isTerminalEvent = (event: BattleEvent): boolean =>
     event.type === BattleEventTypeEnum.BattleFinished

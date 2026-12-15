@@ -55,8 +55,8 @@ describe(".env.dist engine (DODGEPOINT-36)", () => {
         expect([...used].filter((name) => !dist.has(name)).sort()).toEqual([]);
     });
 
-    it("DODGEPOINT-38: ключи всех десяти паттернов оружия в шаблоне", () => {
-        expect(patternDefaults).toHaveLength(50);
+    it("DODGEPOINT-38: ключи всех девяти паттернов оружия в шаблоне (Ring убран — TASK-61)", () => {
+        expect(patternDefaults).toHaveLength(45);
         expect(patternDefaults.filter(([name]) => !dist.has(name))).toEqual([]);
     });
 

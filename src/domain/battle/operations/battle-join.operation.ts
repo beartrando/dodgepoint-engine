@@ -5,6 +5,7 @@ import BattleEventTypeEnum from "../enums/battle-event-type.enum";
 import BattleStatusStartedRule from "../rules/battle-status-started.rule";
 import ParticipantFactory from "../services/participant-factory";
 import TargetSelector from "../services/target-selector";
+import TrainingArmory from "../services/training-armory";
 
 /** Итог подключения: принят ли игрок и что произошло в битве. */
 export type BattleJoinOutcome = {
@@ -19,6 +20,7 @@ export type BattleJoinOutcome = {
  *    Выбывший или ушедший возвращается как новый участник.
  *  - Уже активный (переподключение) только отмечается на связи.
  *  - Остальным отказ: engine их не принимал — клиент повторит позже.
+ *  - В тренировке перед вошедшим игроком (не ботом) выкладывается всё оружие (TASK-55).
  */
 export class BattleJoinOperation {
     constructor(
@@ -26,6 +28,7 @@ export class BattleJoinOperation {
         private readonly participantFactory: ParticipantFactory,
         private readonly targetSelector: TargetSelector,
         private readonly spawnInvulnerability: number,
+        private readonly trainingArmory: TrainingArmory | null = null,
     ) {
     }
 
@@ -62,6 +65,10 @@ export class BattleJoinOperation {
         }
 
         this.targetSelector.ensureTargets(entity);
+
+        if (entity.training && !entity.botIds.some(id => id.equals(profileId))) {
+            this.trainingArmory?.place(entity, participant);
+        }
 
         return {accepted: true, events: [{type: BattleEventTypeEnum.ParticipantJoined, profileId}]};
     }

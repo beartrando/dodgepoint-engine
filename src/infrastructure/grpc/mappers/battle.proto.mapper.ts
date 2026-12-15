@@ -28,13 +28,8 @@ export class BattleProtoMapper {
                 weapon: WeaponKindProtoMapper.toProto(p.weapon.kind),
                 targetId: p.targetId?.value ?? "",
                 aim: battleProto.Vec2.create({x: p.aim.x, y: p.aim.y}),
+                fireDirection: battleProto.Vec2.create({x: p.aim.fire.x, y: p.aim.fire.y}),
                 lastIntentSeq: p.lastIntentSeq,
-                abilities: p.abilities.map(a => battleProto.BattleAbility.create({
-                    slot: LootProtoMapper.slot(a.slot),
-                    kind: LootProtoMapper.ability(a.kind),
-                    charge: a.charge,
-                    weapon: LootProtoMapper.weapon(a.weapon),
-                })),
                 effects: p.effects.filter(e => e.isActive(now)).map(e => battleProto.BattleEffect.create({
                     kind: LootProtoMapper.bonus(e.kind),
                     rarity: LootProtoMapper.rarity(e.rarity),

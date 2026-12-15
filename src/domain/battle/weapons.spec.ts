@@ -7,11 +7,8 @@ import BattleStatusEnum from "./enums/battle-status.enum";
 import BattleMove from "./value-objects/battle-move.vo";
 import MoveVector from "./value-objects/move-vector.vo";
 import AimVector from "./value-objects/aim-vector.vo";
-import Ability from "./value-objects/ability.vo";
 import WeaponLoadout from "./value-objects/weapon-loadout.vo";
 import {bonusContent, weaponContent} from "./value-objects/loot-content.vo";
-import AbilitySlotEnum from "./enums/ability-slot.enum";
-import AbilityKindEnum from "./enums/ability-kind.enum";
 import BonusKindEnum from "./enums/bonus-kind.enum";
 import RarityEnum from "./enums/rarity.enum";
 import WeaponKindEnum from "./enums/weapon-kind.enum";
@@ -44,7 +41,7 @@ const DEG = Math.PI / 180;
 const OFFSET = 2000;
 const P = (x: number, y: number): Vec2 => new Vec2(x + OFFSET, y + OFFSET);
 
-/** Без помех: автоогонь редкий, шкалы не копятся, лутбоксы сами не появляются. */
+/** Без помех: автоогонь редкий, лутбоксы сами не появляются. */
 const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig => ({
     ...domainBattleConfig,
     arena: {width: 6000, height: 6000, shrinkDelay: 0, shrinkSpeed: 0, minRadius: 0},
@@ -52,7 +49,6 @@ const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig
     weapons: {
         [WeaponKindEnum.Basic]: {...domainBattleConfig.weapons[WeaponKindEnum.Basic], autoFireInterval: 1000, projectileSpeed: 100, projectileLifetime: 1000, projectileRadius: 5},
     },
-    ability: {...domainBattleConfig.ability, passiveRate: 0, activeRate: 0},
     pickup: {...domainBattleConfig.pickup, spawnInterval: 0, targetMax: 0},
     ...overrides,
 });
@@ -115,9 +111,8 @@ describe("Паттерны стрельбы", () => {
         expect(Math.abs(projectiles[0].position().x - projectiles[1].position().x)).toBeCloseTo(16);
     });
 
-    it("Ring — 12 снарядов по кругу; Cross — вперёд, вправо, назад, влево", () => {
-        expect(fire(WeaponPatternEnum.Ring).projectiles.map(angle).sort((x, y) => x - y))
-            .toEqual([-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150, 180]);
+    it("Cross — вперёд, вправо, назад, влево (Ring убран — TASK-61)", () => {
+        expect(Object.values(WeaponPatternEnum)).not.toContain("Ring");
         expect(fire(WeaponPatternEnum.Cross).projectiles.map(angle)).toEqual([0, 90, 180, -90]);
     });
 
@@ -244,61 +239,45 @@ describe("Основное оружие", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -900)]], cfg);
         const a = battle.participant(A)!;
 
-        a.primary = WeaponLoadout.create(WeaponPatternEnum.Ring);
+        a.primary = WeaponLoadout.create(WeaponPatternEnum.Cross);
         battle.participant(B)!.primary = WeaponLoadout.create(WeaponPatternEnum.Single);
         battle.projectiles = [];
         for (let t = 50; t <= 3000; t += 50) domain.tick(at(t), 0.05);
 
-        const ring = battle.projectiles.filter(p => p.ownerId.equals(A));
+        const cross = battle.projectiles.filter(p => p.ownerId.equals(A));
         const single = battle.projectiles.filter(p => p.ownerId.equals(B));
+        const interval = domainBattleConfig.patterns.kinds[WeaponPatternEnum.Cross].primaryInterval;
 
-        // Ring: интервал 0.3 с → 10 залпов по 12; Single: 0.1 с → 30.
-        expect(ring.length / 12).toBeCloseTo(10, 0);
+        // Cross: интервал 0.1 × primaryInterval с, по 4 снаряда; Single: 0.1 с → 30.
+        expect(cross.length / 4).toBeCloseTo(3 / (0.1 * interval), 0);
         expect(single.length).toBeCloseTo(30, -1);
-        expect(ring.every(p => p.pattern === WeaponPatternEnum.Ring)).toBe(true);
+        expect(cross.every(p => p.pattern === WeaponPatternEnum.Cross)).toBe(true);
     });
 });
 
 describe("Оружие из лутбоксов", () => {
-    const box = (id: string, content = weaponContent(WeaponPatternEnum.Laser, WeaponRoleEnum.Secondary), rarity = RarityEnum.Rare) =>
+    const box = (id: string, content = weaponContent(WeaponPatternEnum.Laser, WeaponRoleEnum.Primary), rarity = RarityEnum.Rare) =>
         PickupEntity.create({id: new PickupId(id), rarity, content, position: P(0, 0), radius: new Radius(14)});
 
-    const tap = (domain: BattleDomain, now: Date, pick = true) =>
-        domain.move(BattleMove.create({battleId: BATTLE_ID, profileId: A, move: MoveVector.zero, aim: AimVector.zero, pick}), now);
-
-    it("без тапа оружие не берётся; тап — берётся, лутбокс исчезает", () => {
+    it("TASK-55: наступил — оружие сразу поменялось, без тапа; лутбокс исчезает", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1000)]]);
 
         battle.addPickup(box("w1"));
-        domain.tick(at(50), 0.05);
-
-        expect(battle.pickups).toHaveLength(1);
-
-        tap(domain, at(60));
-        const events = domain.tick(at(100), 0.05);
+        const events = domain.tick(at(50), 0.05);
 
         expect(battle.pickups).toHaveLength(0);
+        expect(battle.participant(A)!.primary).toEqual(WeaponLoadout.create(WeaponPatternEnum.Laser, RarityEnum.Rare));
         expect(events).toContainEqual(expect.objectContaining({
-            content: weaponContent(WeaponPatternEnum.Laser, WeaponRoleEnum.Secondary),
+            content: weaponContent(WeaponPatternEnum.Laser, WeaponRoleEnum.Primary),
             rarity: RarityEnum.Rare,
         }));
     });
 
-    it("тап действует 0.3 с: наехал вскоре после тапа — берётся, позже — нет", () => {
+    it("TASK-55: не касается — не берёт", () => {
         const {battle, domain} = started([[A, P(0, 500)], [B, P(0, -1000)]]);
 
         battle.addPickup(box("w1"));
-        tap(domain, at(10));
-        battle.participant(A)!.position = P(0, 0);
-        domain.tick(at(200), 0.05);
-
-        expect(battle.pickups).toHaveLength(0);
-
-        battle.participant(A)!.position = P(0, 500);
-        battle.addPickup(box("w2"));
-        tap(domain, at(300));
-        battle.participant(A)!.position = P(0, 0);
-        domain.tick(at(700), 0.05);
+        domain.tick(at(50), 0.05);
 
         expect(battle.pickups).toHaveLength(1);
     });
@@ -307,47 +286,30 @@ describe("Оружие из лутбоксов", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1000)]]);
 
         battle.addPickup(box("w1", weaponContent(WeaponPatternEnum.Spiral, WeaponRoleEnum.Primary), RarityEnum.Epic));
-        tap(domain, at(10));
         domain.tick(at(50), 0.05);
 
         expect(battle.participant(A)!.primary).toEqual(WeaponLoadout.create(WeaponPatternEnum.Spiral, RarityEnum.Epic));
     });
 
-    it("второстепенное заменяет слот, который не стрелял последним; следующее — другой слот", () => {
+    it("второстепенного оружия нет: любое подобранное оружие становится основным", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1000)]]);
-        const a = battle.participant(A)!;
 
-        a.abilities = [
-            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.3, WeaponLoadout.create(WeaponPatternEnum.Single), at(-500)),
-            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.6, WeaponLoadout.create(WeaponPatternEnum.Spread), at(-100)),
-        ];
-
-        battle.addPickup(box("w1", weaponContent(WeaponPatternEnum.Ring, WeaponRoleEnum.Secondary)));
-        tap(domain, at(10));
+        battle.addPickup(box("w1", weaponContent(WeaponPatternEnum.Wave, WeaponRoleEnum.Secondary)));
         domain.tick(at(50), 0.05);
 
-        expect(a.ability(AbilitySlotEnum.Up)!.weapon.pattern).toBe(WeaponPatternEnum.Ring);
-        expect(a.ability(AbilitySlotEnum.Up)!.charge).toBeCloseTo(0.3);
-        expect(a.ability(AbilitySlotEnum.Down)!.weapon.pattern).toBe(WeaponPatternEnum.Spread);
-
-        battle.addPickup(box("w2", weaponContent(WeaponPatternEnum.Wave, WeaponRoleEnum.Secondary)));
-        tap(domain, at(60));
-        domain.tick(at(100), 0.05);
-
-        expect(a.ability(AbilitySlotEnum.Down)!.weapon.pattern).toBe(WeaponPatternEnum.Wave);
-        expect(a.ability(AbilitySlotEnum.Up)!.weapon.pattern).toBe(WeaponPatternEnum.Ring);
+        expect(battle.participant(A)!.primary.pattern).toBe(WeaponPatternEnum.Wave);
+        expect(battle.participant(A)!.primary.rarity).toBe(RarityEnum.Rare);
     });
 
-    it("один тап — одно оружие (ближайшее); бонус рядом подбирается сам", () => {
+    it("касается нескольких — за шаг берёт одно, ближайшее; бонус рядом подбирается тоже", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1000)]]);
         const near = box("near", weaponContent(WeaponPatternEnum.Cross, WeaponRoleEnum.Primary));
-        const far = box("far", weaponContent(WeaponPatternEnum.Ring, WeaponRoleEnum.Primary));
+        const far = box("far", weaponContent(WeaponPatternEnum.Wave, WeaponRoleEnum.Primary));
 
         far.position = P(20, 0);
         battle.addPickup(far);
         battle.addPickup(near);
         battle.addPickup(box("heart", bonusContent(BonusKindEnum.Heart), RarityEnum.Common));
-        tap(domain, at(10));
         domain.tick(at(50), 0.05);
 
         expect(battle.participant(A)!.primary.pattern).toBe(WeaponPatternEnum.Cross);
@@ -355,29 +317,16 @@ describe("Оружие из лутбоксов", () => {
         expect(battle.participant(A)!.lives.value).toBe(6);
     });
 
-    it("слот стреляет своим оружием", () => {
-        const cfg = config({ability: {...domainBattleConfig.ability, passiveRate: 0, activeRate: 100}});
-        const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1000)]], cfg);
-        const a = battle.participant(A)!;
-
-        a.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0, WeaponLoadout.create(WeaponPatternEnum.Cross))];
-        battle.projectiles = [];
-        domain.move(BattleMove.create({battleId: BATTLE_ID, profileId: A, move: MoveVector.zero, aim: new AimVector(0, 1)}), at(10));
-        domain.tick(at(50), 0.05);
-
-        const shots = battle.projectiles.filter(p => p.ownerId.equals(A) && p.pattern === WeaponPatternEnum.Cross);
-        expect(shots).toHaveLength(4);
-        expect(a.ability(AbilitySlotEnum.Up)!.lastUsedAt).toEqual(at(50));
-    });
 });
 
 describe("LootTable: содержимое по весам", () => {
     const table = (roll: number) => new LootTable(fixed(roll), domainBattleConfig.loot, 10, domainBattleConfig.patterns.kinds);
 
-    it("бонус (70%), основное оружие (10%), второстепенное (20%)", () => {
+    it("бонус (70 из 80), основное оружие (10 из 80); второстепенного не выпадает", () => {
         expect(table(0.1).rollContent().kind).toBe("Bonus");
-        expect(table(0.75).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Primary});
-        expect(table(0.95).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Secondary});
+        expect(table(0.86).rollContent().kind).toBe("Bonus");
+        expect(table(0.9).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Primary});
+        expect(table(0.999).rollContent()).toMatchObject({kind: "Weapon", role: WeaponRoleEnum.Primary});
     });
 
     it("паттерн с весом 0 не выпадает", () => {

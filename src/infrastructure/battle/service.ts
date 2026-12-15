@@ -240,10 +240,11 @@ export class BattleService {
         void this.messageLogger.logIn(BATTLE_DISCONNECT_PATH, BattleDisconnectProtoMapper.toProto(battleDisconnect));
 
         const now = new Date();
-        const battle = await this.battleDisconnectUseCase.execute(battleDisconnect, now);
+        const result = await this.battleDisconnectUseCase.execute(battleDisconnect, now);
 
-        if (battle && !battle.isTerminal()) {
-            this.operations?.disconnected(battle, battleDisconnect.profileId, now);
+        // Одно отключение — одно событие (TASK-52)
+        if (result?.lost && !result.battle.isTerminal()) {
+            this.operations?.disconnected(result.battle, battleDisconnect.profileId, now);
         }
     }
 

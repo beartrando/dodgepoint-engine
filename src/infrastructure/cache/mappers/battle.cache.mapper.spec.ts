@@ -19,10 +19,7 @@ import WeaponKindEnum from "../../../domain/battle/enums/weapon-kind.enum";
 import domainBattleConfig from "../../../domain/battle/config/config";
 import BattleProtoMapper from "../../grpc/mappers/battle.proto.mapper";
 import ParticipantScore from "../../../domain/battle/value-objects/participant-score.vo";
-import Ability from "../../../domain/battle/value-objects/ability.vo";
 import ActiveEffect from "../../../domain/battle/value-objects/active-effect.vo";
-import AbilitySlotEnum from "../../../domain/battle/enums/ability-slot.enum";
-import AbilityKindEnum from "../../../domain/battle/enums/ability-kind.enum";
 import WeaponLoadout from "../../../domain/battle/value-objects/weapon-loadout.vo";
 import WeaponPatternEnum from "../../../domain/battle/enums/weapon-pattern.enum";
 import BonusKindEnum from "../../../domain/battle/enums/bonus-kind.enum";
@@ -164,10 +161,6 @@ describe("BattleCacheMapper и снимок: способности, бонус�
             radius: new Radius(18),
             lives: new Lives(5),
             weapon: Weapon.of(WeaponKindEnum.Basic, domainBattleConfig.weapons),
-            abilities: [
-                Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.7),
-                Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.3, WeaponLoadout.create(WeaponPatternEnum.Spread)),
-            ],
             effects: [
                 ActiveEffect.create({kind: BonusKindEnum.Shield, rarity: RarityEnum.Epic, strength: 3, until: LATER, charges: 2}),
             ],
@@ -183,47 +176,32 @@ describe("BattleCacheMapper и снимок: способности, бонус�
         return entity;
     };
 
-    it("шкалы, бонусы и лутбоксы переживают сохранение в Redis и восстановление", () => {
-        const restored = BattleCacheMapper.toDomain(BattleCacheMapper.toPersistence(battle()));
+    it("бонусы и лутбоксы переживают сохранение в Redis и восстановление; способностей в кэше нет (TASK-61)", () => {
+        const cached = BattleCacheMapper.toPersistence(battle());
+        const restored = BattleCacheMapper.toDomain(cached);
         const participant = restored.participants[0];
 
-        expect(participant.abilities.map(a => [a.slot, a.kind, a.charge])).toEqual([
-            [AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.7],
-            [AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.3],
-        ]);
+        expect(cached.participants[0]).not.toHaveProperty("abilities");
         expect(participant.effect(BonusKindEnum.Shield, NOW)).toMatchObject({rarity: RarityEnum.Epic, strength: 3, charges: 2, until: LATER});
         expect(restored.pickups[0]).toMatchObject({rarity: RarityEnum.Rare, velocity: new Vec2(-10, 0)});
     });
 
-    it("снимок старого формата: способности по раскладке с пустыми шкалами, бонус +1 жизнь — обычный лутбокс", () => {
+    it("снимок старого формата: без бонусов, бонус +1 жизнь — обычный лутбокс", () => {
         const cached = BattleCacheMapper.toPersistence(battle());
-        const {abilities, effects, ...participant} = cached.participants[0];
+        const {effects, ...participant} = cached.participants[0];
         const old = {...cached, participants: [participant], pickups: [{id: "b1", kind: "ExtraLife", position: {x: 1, y: 1}, radius: 14}]};
 
         const restored = BattleCacheMapper.toDomain(old);
 
-        expect(restored.participants[0].abilities.map(a => [a.slot, a.charge])).toEqual([
-            [AbilitySlotEnum.Up, 0],
-            [AbilitySlotEnum.Down, 0],
-        ]);
         expect(restored.participants[0].effects).toEqual([]);
         expect(restored.pickups[0]).toMatchObject({kind: PickupKindEnum.Lootbox, rarity: RarityEnum.Common});
     });
 
-    it("снимок для клиента: шкалы, действующие бонусы и лутбокс с редкостью", () => {
+    it("снимок для клиента: действующие бонусы и лутбокс с редкостью, способностей нет (TASK-61)", () => {
         const proto = BattleProtoMapper.toProto(battle(), NOW);
         const participant = proto.participants[0];
 
-        expect(participant.abilities).toEqual([
-            {
-                slot: battleProto.AbilitySlot.ABILITY_SLOT_UP, kind: battleProto.AbilityKind.ABILITY_WEAPON, charge: 0.7,
-                weapon: {pattern: battleProto.WeaponPattern.PATTERN_SINGLE, rarity: battleProto.Rarity.RARITY_COMMON},
-            },
-            {
-                slot: battleProto.AbilitySlot.ABILITY_SLOT_DOWN, kind: battleProto.AbilityKind.ABILITY_WEAPON, charge: 0.3,
-                weapon: {pattern: battleProto.WeaponPattern.PATTERN_SPREAD, rarity: battleProto.Rarity.RARITY_COMMON},
-            },
-        ]);
+        expect(participant.abilities).toEqual([]);
         expect(participant.effects).toEqual([
             {kind: battleProto.BonusKind.BONUS_SHIELD, rarity: battleProto.Rarity.RARITY_EPIC, until: LATER, charges: 2},
         ]);
@@ -253,12 +231,8 @@ describe("BattleCacheMapper и снимок: оружие, снаряды, лу�
             radius: new Radius(18),
             lives: new Lives(5),
             weapon: Weapon.of(WeaponKindEnum.Basic, domainBattleConfig.weapons),
-            primary: WeaponLoadout.create(WeaponPatternEnum.Ring, RarityEnum.Epic),
+            primary: WeaponLoadout.create(WeaponPatternEnum.Spiral, RarityEnum.Epic),
             pickRequestedUntil: LATER,
-            abilities: [
-                Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.4, WeaponLoadout.create(WeaponPatternEnum.Laser, RarityEnum.Rare), NOW),
-                Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.1, WeaponLoadout.create(WeaponPatternEnum.Wave)),
-            ],
         }));
         entity.addProjectile(ProjectileEntity.create({
             id: new ProjectileId("p1"),
@@ -318,12 +292,8 @@ describe("BattleCacheMapper и снимок: оружие, снаряды, лу�
         const restored = BattleCacheMapper.toDomain(BattleCacheMapper.toPersistence(battle()));
         const participant = restored.participants[0];
 
-        expect(participant.primary).toEqual(WeaponLoadout.create(WeaponPatternEnum.Ring, RarityEnum.Epic));
+        expect(participant.primary).toEqual(WeaponLoadout.create(WeaponPatternEnum.Spiral, RarityEnum.Epic));
         expect(participant.pickRequestedUntil).toEqual(LATER);
-        expect(participant.abilities.map(a => [a.slot, a.weapon.pattern, a.weapon.rarity, a.lastUsedAt])).toEqual([
-            [AbilitySlotEnum.Up, WeaponPatternEnum.Laser, RarityEnum.Rare, NOW],
-            [AbilitySlotEnum.Down, WeaponPatternEnum.Wave, RarityEnum.Common, null],
-        ]);
 
         const [rocket, wave] = restored.projectiles;
         expect(rocket.pattern).toBe(WeaponPatternEnum.RocketSalvo);
@@ -339,37 +309,40 @@ describe("BattleCacheMapper и снимок: оружие, снаряды, лу�
         ]);
     });
 
-    it("до DODGEPOINT-38: Shot/Volley — оружие слотов по раскладке, заряд сохранён; снаряды с траекторией не восстанавливаются", () => {
+    it("TASK-61: старый снимок — способности, Ring, «Энергия» и лутбоксы второстепенного оружия отброшены", () => {
         const cached = BattleCacheMapper.toPersistence(battle());
-        const {primary, ...participant} = cached.participants[0];
         const old = {
             ...cached,
             participants: [{
-                ...participant,
-                abilities: [{slot: "Up", kind: "Shot", charge: 0.6}, {slot: "Down", kind: "Volley", charge: 0.2}],
+                ...cached.participants[0],
+                primary: {pattern: "Ring", rarity: "Epic"},
+                abilities: [{slot: "Up", kind: "Weapon", charge: 0.6, weapon: {pattern: "Laser", rarity: "Rare"}}],
+                effects: [
+                    {kind: "Charge", rarity: "Rare", strength: 2, until: LATER.toISOString(), charges: 0},
+                    {kind: "Shield", rarity: "Rare", strength: 1, until: LATER.toISOString(), charges: 1},
+                ],
             }],
-            projectiles: [{
-                id: "p9", ownerId: "human", weaponKind: "Basic", speed: 100, radius: 5, spawnedAt: NOW.toISOString(), lifetime: 5,
-                trajectory: {start: {x: 0, y: 0}, control: {x: 0, y: 0}, end: {x: 1, y: 1}}, travelled: 0, previousTravelled: 0,
-            }],
-            beams: undefined,
+            projectiles: [{...cached.projectiles[0], pattern: "Ring"}],
+            pickups: [
+                ...cached.pickups,
+                {...cached.pickups[0], id: "s1", content: {kind: "Weapon", pattern: "Laser", role: "Secondary"}},
+                {...cached.pickups[0], id: "r1", content: {kind: "Weapon", pattern: "Ring", role: "Primary"}},
+                {...cached.pickups[0], id: "c1", content: {kind: "Bonus", bonus: "Charge"}},
+            ],
         };
 
         const restored = BattleCacheMapper.toDomain(old as typeof cached);
 
-        expect(restored.participants[0].primary.pattern).toBe(domainBattleConfig.loadout.primary);
-        expect(restored.participants[0].abilities.map(a => [a.kind, a.weapon.pattern, a.charge])).toEqual([
-            [AbilityKindEnum.Weapon, domainBattleConfig.loadout.slots[AbilitySlotEnum.Up], 0.6],
-            [AbilityKindEnum.Weapon, domainBattleConfig.loadout.slots[AbilitySlotEnum.Down], 0.2],
-        ]);
-        expect(restored.projectiles).toEqual([]);
-        expect(restored.beams).toEqual([]);
+        expect(restored.participants[0].primary).toEqual(WeaponLoadout.create(WeaponPatternEnum.Single, RarityEnum.Epic));
+        expect(restored.participants[0].effects.map(e => e.kind)).toEqual([BonusKindEnum.Shield]);
+        expect(restored.projectiles[0].pattern).toBe(WeaponPatternEnum.Single);
+        expect(restored.pickups.map(p => p.id.value)).toEqual(["b1", "b2"]);
     });
 
     it("снимок для клиента: основное оружие, паттерн снаряда, луч, содержимое лутбоксов", () => {
         const proto = BattleProtoMapper.toProto(battle(), NOW);
 
-        expect(proto.participants[0].primary).toEqual({pattern: battleProto.WeaponPattern.PATTERN_RING, rarity: battleProto.Rarity.RARITY_EPIC});
+        expect(proto.participants[0].primary).toEqual({pattern: battleProto.WeaponPattern.PATTERN_SPIRAL, rarity: battleProto.Rarity.RARITY_EPIC});
         expect(proto.projectiles.map(p => p.pattern)).toEqual([
             battleProto.WeaponPattern.PATTERN_ROCKET_SALVO,
             battleProto.WeaponPattern.PATTERN_WAVE,

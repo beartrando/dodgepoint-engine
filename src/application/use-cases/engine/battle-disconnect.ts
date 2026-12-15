@@ -14,18 +14,25 @@ export class BattleDisconnectUseCase {
     ) {
     }
 
-    async execute(disconnect: BattleDisconnect, now: Date): Promise<BattleEntity | null> {
+    /**
+     * @returns битва и lost — связь потеряна именно сейчас (участник был на связи).
+     *   Повторный BattleDisconnect по уже отключённому (TASK-52: streaming шлёт его на
+     *   error и close одного сокета, клиент может держать несколько сокетов) — lost = false.
+     */
+    async execute(disconnect: BattleDisconnect, now: Date): Promise<{ battle: BattleEntity; lost: boolean } | null> {
         const battle = await this.battleStateStore.get(disconnect.battleId);
 
         if (!battle) {
             return null;
         }
 
+        const lost = battle.participant(disconnect.profileId)?.connected === true;
+
         BattleDomain.of(battle).disconnect(disconnect, now);
 
         await this.battleStateStore.set(battle);
 
-        return battle;
+        return {battle, lost};
     }
 }
 

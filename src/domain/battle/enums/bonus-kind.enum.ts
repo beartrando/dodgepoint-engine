@@ -7,8 +7,6 @@ export enum BonusKindEnum {
     Heart = "Heart",
     /** Молния: скорость движения × strength. */
     Speed = "Speed",
-    /** Энергия: заряд обеих способностей × strength. */
-    Charge = "Charge",
     /** Пуля: интервал автоогня ÷ strength. */
     FireRate = "FireRate",
     /** Щит: поглощает strength попаданий. */

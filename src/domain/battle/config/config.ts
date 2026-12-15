@@ -1,5 +1,4 @@
 import WeaponKindEnum from "../enums/weapon-kind.enum";
-import AbilitySlotEnum from "../enums/ability-slot.enum";
 import BonusKindEnum from "../enums/bonus-kind.enum";
 import RarityEnum from "../enums/rarity.enum";
 import WeaponPatternEnum from "../enums/weapon-pattern.enum";
@@ -106,10 +105,15 @@ export const domainBattleConfig = {
         maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 65),
         /**
          * Время остановки с полной скорости без ввода, с (DODGEPOINT-15): скорость
-         * гасится равномерно. 0 — мгновенная остановка. Разгон и смена направления —
-         * мгновенно; выбывание, выход и потеря связи — остановка сразу.
+         * гасится равномерно. 0 — мгновенная остановка. Выбывание, выход и потеря
+         * связи — остановка сразу.
          */
-        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 0.2),
+        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 3),
+        /**
+         * Разгон с места до полной скорости, секунды (TASK-54): скорость меняется к
+         * целевой равномерно, смена направления — тоже плавно. 0 — мгновенно.
+         */
+        startTime: env("BATTLE_PARTICIPANT_START_TIME", 3),
         /** Хитбокс участника. */
         radius: env("BATTLE_PARTICIPANT_RADIUS", 18),
         /** Жизни на старте. */
@@ -151,32 +155,27 @@ export const domainBattleConfig = {
      * ближайшая становится целью, только если она ближе текущей на долю switchMargin.
      * Цель выбыла или вышла — сразу ближайшая.
      */
+    /** Тренировка (TASK-55): оружейная — всё оружие рядами перед игроком при входе. */
+    training: {
+        /** От игрока до первого ряда, ед. */
+        armoryDistance: env("BATTLE_TRAINING_ARMORY_DISTANCE", 120),
+        /** Между лутбоксами в ряду и между рядами, ед. */
+        armorySpacing: env("BATTLE_TRAINING_ARMORY_SPACING", 70),
+        /** Лутбоксов в ряду. */
+        armoryPerRow: env("BATTLE_TRAINING_ARMORY_PER_ROW", 5),
+    },
+
     targeting: {
         /** 0 — цель сразу переходит на новую ближайшую (DODGEPOINT-38), камера догоняет плавно. */
         switchMargin: env("BATTLE_TARGET_SWITCH_MARGIN", 0),
     },
 
     /**
-     * Способности (DODGEPOINT-37). Шкала каждого слота копится сама (passiveRate в
-     * секунду, но не выше passiveCap) и быстрее, когда правый стик отклонён в сторону
-     * слота дальше deadZone: от passiveRate у края мёртвой зоны до activeRate при
-     * полном отклонении. На 1 способность срабатывает, шкала — в 0. Доли шкалы в секунду.
-     * Способность слота — выстрел его оружием (DODGEPOINT-38, loadout).
+     * Стартовое оружие (DODGEPOINT-38): основное — автоогонь. Второстепенного оружия
+     * (слоты UP/DOWN) нет (TASK-61).
      */
-    ability: {
-        passiveRate: env("BATTLE_ABILITY_PASSIVE_RATE", 0.15),
-        passiveCap: env("BATTLE_ABILITY_PASSIVE_CAP", 0.5),
-        activeRate: env("BATTLE_ABILITY_ACTIVE_RATE", 1.5),
-        deadZone: env("BATTLE_ABILITY_DEAD_ZONE", 0.15),
-    },
-
-    /** Стартовое оружие (DODGEPOINT-38): основное — автоогонь, слоты — способности. */
     loadout: {
         primary: WeaponPatternEnum.Single,
-        slots: {
-            [AbilitySlotEnum.Up]: WeaponPatternEnum.Single,
-            [AbilitySlotEnum.Down]: WeaponPatternEnum.Spread,
-        } as Record<AbilitySlotEnum, WeaponPatternEnum>,
     },
 
     /**
@@ -193,7 +192,6 @@ export const domainBattleConfig = {
             [WeaponPatternEnum.Single]: pattern("SINGLE", {weight: 10, primaryInterval: 1, count: 1, spread: 0, speed: 1}),
             [WeaponPatternEnum.Spread]: pattern("SPREAD", {weight: 8, primaryInterval: 2, count: 5, spread: 12, speed: 1}),
             [WeaponPatternEnum.Triple]: pattern("TRIPLE", {weight: 10, primaryInterval: 1.5, count: 3, spread: 8, speed: 1}),
-            [WeaponPatternEnum.Ring]: pattern("RING", {weight: 6, primaryInterval: 3, count: 12, spread: 0, speed: 0.9}),
             [WeaponPatternEnum.Laser]: pattern("LASER", {weight: 5, primaryInterval: 2.5, count: 1, spread: 0, speed: 1}),
             [WeaponPatternEnum.RocketSalvo]: pattern("ROCKET_SALVO", {weight: 6, primaryInterval: 2.5, count: 4, spread: 15, speed: 0.8}),
             [WeaponPatternEnum.Double]: pattern("DOUBLE", {weight: 10, primaryInterval: 1.3, count: 2, spread: 16, speed: 1}),
@@ -223,13 +221,12 @@ export const domainBattleConfig = {
     /** Лутбоксы и бонусы (DODGEPOINT-37). Появление — pickup. */
     loot: {
         /**
-         * Содержимое лутбокса (DODGEPOINT-38), веса: бонус, основное оружие,
-         * второстепенное оружие. Паттерн оружия — по весам config.patterns.
+         * Содержимое лутбокса (DODGEPOINT-38), веса: бонус, основное оружие.
+         * Второстепенного оружия нет (TASK-61). Паттерн оружия — по весам config.patterns.
          */
         content: {
             bonus: env("BATTLE_LOOT_BONUS", 70),
             primary: env("BATTLE_LOOT_PRIMARY_WEAPON", 10),
-            secondary: env("BATTLE_LOOT_SECONDARY_WEAPON", 20),
         },
         /** Веса редкостей. */
         rarity: {
@@ -258,15 +255,6 @@ export const domainBattleConfig = {
                     [RarityEnum.Common]: env("BATTLE_BONUS_SPEED_COMMON", 1.3),
                     [RarityEnum.Rare]: env("BATTLE_BONUS_SPEED_RARE", 1.5),
                     [RarityEnum.Epic]: env("BATTLE_BONUS_SPEED_EPIC", 1.8),
-                },
-            },
-            [BonusKindEnum.Charge]: {
-                weight: env("BATTLE_BONUS_CHARGE_WEIGHT", 9),
-                duration: env("BATTLE_BONUS_CHARGE_DURATION", 10),
-                strength: {
-                    [RarityEnum.Common]: env("BATTLE_BONUS_CHARGE_COMMON", 1.5),
-                    [RarityEnum.Rare]: env("BATTLE_BONUS_CHARGE_RARE", 2),
-                    [RarityEnum.Epic]: env("BATTLE_BONUS_CHARGE_EPIC", 3),
                 },
             },
             [BonusKindEnum.FireRate]: {

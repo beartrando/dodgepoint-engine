@@ -3,8 +3,8 @@ import {aimDirection} from "./weapon-firer";
 
 /**
  * Лучи лазеров за шаг (DODGEPOINT-38): закончившиеся и лучи выбывших стрелков
- * гаснут; остальные идут от стрелка в сторону его цели с поворотом прицела
- * (цели нет — в прежнем направлении).
+ * гаснут; остальные идут от стрелка по направлению правого стика (TASK-57) или в
+ * сторону его цели с поворотом прицела (ни того ни другого — в прежнем направлении).
  */
 export class BeamTracker {
     apply(battle: BattleEntity, now: Date): void {
@@ -17,7 +17,7 @@ export class BeamTracker {
             }
 
             const target = owner.targetId ? battle.participant(owner.targetId) : null;
-            const direction = target?.isActive() ? aimDirection(owner, target.position, beam.offset) : beam.direction;
+            const direction = aimDirection(owner, target?.isActive() ? target.position : null, beam.offset) ?? beam.direction;
 
             beam.aim(owner.position, direction);
         }

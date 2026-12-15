@@ -9,8 +9,6 @@ export enum WeaponPatternEnum {
     Spread = "Spread",
     /** Три снаряда с небольшим угловым разносом. */
     Triple = "Triple",
-    /** Круговой залп во все стороны. */
-    Ring = "Ring",
     /** Узкий непрерывный луч (BeamEntity). */
     Laser = "Laser",
     /** Веер самонаводящихся снарядов. */

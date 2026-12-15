@@ -12,7 +12,6 @@ import CollisionResolver from "../services/collision-resolver";
 import PickupSpawner from "../services/pickup-spawner";
 import PendingDeparture from "../services/pending-departure";
 import ArenaShrinker from "../services/arena-shrinker";
-import AbilityRunner from "../services/abilities/ability-runner";
 import Magnet from "../services/magnet";
 import ParticipantLeftReasonEnum from "../enums/participant-left-reason.enum";
 
@@ -20,6 +19,8 @@ export type BattleTickConfig = {
     maxSpeed: number;
     /** Торможение без ввода, ед/с²: maxSpeed / время остановки; 0 — мгновенно. */
     deceleration: number;
+    /** Разгон и смена направления, ед/с²: maxSpeed / время разгона; 0 — мгновенно (TASK-54). */
+    acceleration: number;
     invulnerability: number;
     /** Сколько секунд участник может быть без связи, прежде чем выйдет из битвы. */
     disconnectTimeout: number;
@@ -63,7 +64,6 @@ export class BattleTickOperation {
         private readonly pickupSpawner: PickupSpawner,
         private readonly pendingDeparture: PendingDeparture,
         private readonly arenaShrinker: ArenaShrinker,
-        private readonly abilityRunner: AbilityRunner,
         private readonly magnet: Magnet,
         private readonly config: BattleTickConfig,
     ) {
@@ -102,7 +102,7 @@ export class BattleTickOperation {
         for (const participant of active) {
             participant.expireIntent(now);
             participant.expireEffects(now);
-            participant.applyIntent(this.config.maxSpeed, dt, this.config.deceleration, now);
+            participant.applyIntent(this.config.maxSpeed, dt, this.config.deceleration, now, this.config.acceleration);
         }
 
         // 3. Сужение арены, перемещение, магниты
@@ -120,9 +120,11 @@ export class BattleTickOperation {
         const shooters = active.filter(p => !entity.holdsFire(p.id));
 
         for (const participant of shooters) {
-            const target = participant.targetId ? entity.participant(participant.targetId) : null;
+            const selected = participant.targetId ? entity.participant(participant.targetId) : null;
+            const target = selected?.isActive() ? selected : null;
 
-            if (!target || !target.isActive()) {
+            // Стрелок с направлением правого стика (TASK-57) стреляет и без цели.
+            if (!target && !participant.aim.isDirected) {
                 continue;
             }
 
@@ -131,13 +133,6 @@ export class BattleTickOperation {
 
             for (let i = 0; i < autoShots; i++) {
                 this.firer.volley(entity, participant, target, now, participant.primary, multishot, this.config.multishotSpread);
-            }
-        }
-
-        // Шкалы копятся и без цели; сработать способность может только при цели.
-        for (const participant of shooters) {
-            if (participant.isActive()) {
-                this.abilityRunner.run(entity, participant, now, dt);
             }
         }
 

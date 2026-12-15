@@ -7,10 +7,7 @@ import BattleStatusEnum from "./enums/battle-status.enum";
 import BattleMove from "./value-objects/battle-move.vo";
 import MoveVector from "./value-objects/move-vector.vo";
 import AimVector from "./value-objects/aim-vector.vo";
-import Ability, {ChargeRates} from "./value-objects/ability.vo";
 import ActiveEffect from "./value-objects/active-effect.vo";
-import AbilitySlotEnum from "./enums/ability-slot.enum";
-import AbilityKindEnum from "./enums/ability-kind.enum";
 import WeaponLoadout from "./value-objects/weapon-loadout.vo";
 import WeaponPatternEnum from "./enums/weapon-pattern.enum";
 import BonusKindEnum from "./enums/bonus-kind.enum";
@@ -41,18 +38,15 @@ const fixed = (value: number): RandomSource => ({next: () => value});
 const OFFSET = 2000;
 const P = (x: number, y: number): Vec2 => new Vec2(x + OFFSET, y + OFFSET);
 
-const RATES: ChargeRates = {passiveRate: 0.1, passiveCap: 0.5, activeRate: 1, deadZone: 0.2};
-
 /** Конфиг без случайностей и помех: автоогонь редкий, лутбоксы сами не появляются. */
 const config = (overrides: Partial<DomainBattleConfig> = {}): DomainBattleConfig => ({
     ...domainBattleConfig,
     arena: {width: 6000, height: 6000, shrinkDelay: 0, shrinkSpeed: 0, minRadius: 0},
-    participant: {...domainBattleConfig.participant, spawnInvulnerability: 0, invulnerability: 0, startLives: 5, maxLives: 6},
+    participant: {...domainBattleConfig.participant, spawnInvulnerability: 0, invulnerability: 0, startLives: 5, maxLives: 6, startTime: 0},
     weapons: {
         [WeaponKindEnum.Basic]: {...domainBattleConfig.weapons[WeaponKindEnum.Basic], autoFireInterval: 1000, maxAimAngle: 45, projectileLifetime: 1000},
     },
     targeting: {switchMargin: 0.2},
-    ability: {...domainBattleConfig.ability, ...RATES},
     pickup: {...domainBattleConfig.pickup, spawnInterval: 0, targetMax: 0},
     ...overrides,
 });
@@ -90,132 +84,42 @@ const run = (domain: BattleDomain, fromMs: number, toMs: number, aim?: [ProfileI
     }
 };
 
-const charge = (battle: BattleEntity, id: ProfileId, slot: AbilitySlotEnum) => battle.participant(id)!.ability(slot)!.charge;
 
-describe("Ability: шкала заряда", () => {
-    const empty = () => Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon);
-
-    it("пассивно копится и останавливается на 50%", () => {
-        expect(empty().charged(2, 0, RATES).charge).toBeCloseTo(0.2);
-        expect(empty().charged(100, 0, RATES).charge).toBeCloseTo(0.5);
-    });
-
-    it("в мёртвой зоне — пассивная скорость; у её края активная скорость равна пассивной, при полном отклонении — максимальная", () => {
-        expect(Ability.rate(0.1, RATES)).toBeCloseTo(RATES.passiveRate);
-        expect(Ability.rate(0.2, RATES)).toBeCloseTo(RATES.passiveRate);
-        expect(Ability.rate(0.6, RATES)).toBeCloseTo(0.55);
-        expect(Ability.rate(1, RATES)).toBeCloseTo(RATES.activeRate);
-    });
-
-    it("чем сильнее отклонение, тем быстрее; активная зарядка идёт выше 50% до 100%", () => {
-        const weak = empty().charged(0.5, 0.6, RATES).charge;
-        const strong = empty().charged(0.5, 1, RATES).charge;
-
-        expect(strong).toBeGreaterThan(weak);
-        expect(Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.5).charged(10, 1, RATES).isReady()).toBe(true);
-    });
-
-    it("заряд выше 50% без стика не убывает и пассивно не растёт; после срабатывания — 0", () => {
-        const high = Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.7);
-
-        expect(high.charged(5, 0, RATES).charge).toBeCloseTo(0.7);
-        expect(high.fired().charge).toBe(0);
-    });
-
-    it("бонус энергии ускоряет и пассивную, и активную зарядку", () => {
-        expect(empty().charged(1, 0, RATES, 2).charge).toBeCloseTo(0.2);
-        expect(empty().charged(0.25, 1, RATES, 2).charge).toBeCloseTo(0.5);
-    });
-});
-
-describe("Правый стик: способности", () => {
-    it("без стика обе шкалы доходят до 50% и способности не срабатывают", () => {
-        const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
-        const before = shots(battle, A).length;
-
-        battle.participant(B)!.invulnerableUntil = at(1_000_000); // снаряды пролетают насквозь
-        run(domain, 0, 10_000);
-
-        expect(charge(battle, A, AbilitySlotEnum.Up)).toBeCloseTo(0.5);
-        expect(charge(battle, A, AbilitySlotEnum.Down)).toBeCloseTo(0.5);
-        expect(shots(battle, A).length).toBe(before);
-    });
-
-    it("вверх: слот Up дозаряжается до 100%, срабатывает выстрел, шкала — в 0; Down остаётся и копится пассивно", () => {
-        const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
-        const a = battle.participant(A)!;
-        const before = shots(battle, A).length;
-
-        a.abilities = [
-            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.5),
-            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.2, WeaponLoadout.create(WeaponPatternEnum.Spread)),
-        ];
-
-        // Полное отклонение вверх: 1 ед/с, от 50% до 100% — 0.5 с.
-        run(domain, 0, 450, [A, new AimVector(0, 1)]);
-        expect(shots(battle, A).length).toBe(before);
-
-        run(domain, 450, 550, [A, new AimVector(0, 1)]);
-        expect(shots(battle, A).length).toBe(before + 1);
-        expect(charge(battle, A, AbilitySlotEnum.Up)).toBeLessThan(0.1);
-        // Down: 0.2 + 0.1/с × 0.55 с.
-        expect(charge(battle, A, AbilitySlotEnum.Down)).toBeCloseTo(0.255, 2);
-    });
-
-    it("вниз: слот Down стреляет веером из 5 снарядов", () => {
-        const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
-        const before = shots(battle, A).length;
-
-        battle.participant(A)!.abilities = [
-            Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0),
-            Ability.create(AbilitySlotEnum.Down, AbilityKindEnum.Weapon, 0.95, WeaponLoadout.create(WeaponPatternEnum.Spread)),
-        ];
-        run(domain, 0, 100, [A, new AimVector(0, -1)]);
-
-        expect(shots(battle, A).length).toBe(before + 5);
-    });
-
-    it("без цели заполненная шкала ждёт и срабатывает, когда цель появилась", () => {
-        const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
-        const b = battle.participant(B)!;
-
-        const before = shots(battle, A).length;
-
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
-        b.state = ParticipantStateEnum.Left;
-        run(domain, 0, 200, [A, new AimVector(0, 1)]);
-
-        expect(battle.participant(A)!.ability(AbilitySlotEnum.Up)!.isReady()).toBe(true);
-        expect(shots(battle, A)).toHaveLength(before);
-
-        b.state = ParticipantStateEnum.Active;
-        run(domain, 200, 250);
-
-        expect(shots(battle, A)).toHaveLength(before + 1);
-        expect(charge(battle, A, AbilitySlotEnum.Up)).toBeLessThan(0.1);
-    });
+/** Правый стик по горизонтали поворачивает автоогонь основного оружия (слотов UP/DOWN нет — TASK-61). */
+describe("Правый стик: направление стрельбы", () => {
+    /** Следующий шаг — выстрел автоогня. */
+    const readyToFire = (battle: BattleEntity, id: ProfileId) => void (battle.participant(id)!.autoFireReadyAt = new Date(0));
 
     it("горизонталь поворачивает выстрел относительно цели: до упора — 45° вправо, середина — пропорционально", () => {
         const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
         const direction = () => battle.projectiles[battle.projectiles.length - 1].velocity().normalize();
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
-        run(domain, 0, 50, [A, new AimVector(1, 1)]);
+        readyToFire(battle, A);
+        run(domain, 0, 50, [A, new AimVector(1, 0)]);
 
         expect(direction().x).toBeCloseTo(Math.SQRT1_2);
         expect(direction().y).toBeCloseTo(-Math.SQRT1_2);
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
-        run(domain, 50, 100, [A, new AimVector(-0.5, 1)]);
+        readyToFire(battle, A);
+        run(domain, 50, 100, [A, new AimVector(-0.5, 0)]);
 
         expect(Math.atan2(direction().x, -direction().y) * 180 / Math.PI).toBeCloseTo(-22.5);
     });
 
-    it("стрельба правым стиком работает одновременно с движением левым", () => {
+    it("вертикаль правого стика ничего не делает: заряда и второстепенного оружия нет", () => {
         const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
 
-        battle.participant(A)!.abilities = [Ability.create(AbilitySlotEnum.Up, AbilityKindEnum.Weapon, 0.99)];
-        stick(domain, A, new AimVector(0, 1), at(10), MoveVector.create(1, 0));
+        run(domain, 0, 3000, [A, new AimVector(0, 1)]);
+        run(domain, 3000, 6000, [A, new AimVector(0, -1)]);
+
+        expect(shots(battle, A)).toHaveLength(0);
+    });
+
+    it("стрельба работает одновременно с движением левым стиком", () => {
+        const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
+
+        readyToFire(battle, A);
+        stick(domain, A, new AimVector(0.5, 0), at(10), MoveVector.create(1, 0));
         domain.tick(at(50), 0.05);
 
         expect(battle.participant(A)!.velocity.x).toBeGreaterThan(0);
@@ -407,24 +311,15 @@ describe("Лутбоксы и бонусы", () => {
         const a = battle.participant(A)!;
 
         a.addEffect(withEffect(BonusKindEnum.Speed, 1.3, {until: at(5000)}), T0);
-        a.addEffect(withEffect(BonusKindEnum.Charge, 2), T0);
+        a.addEffect(withEffect(BonusKindEnum.Blast, 2), T0);
         a.addEffect(withEffect(BonusKindEnum.Speed, 1.8, {until: at(2000)}), T0);
         a.addEffect(withEffect(BonusKindEnum.Shield, 1, {charges: 1}), T0);
         a.addEffect(withEffect(BonusKindEnum.Shield, 1, {charges: 2}), T0);
 
-        expect(a.effects.map(e => e.kind).sort()).toEqual([BonusKindEnum.Charge, BonusKindEnum.Shield, BonusKindEnum.Speed].sort());
+        expect(a.effects.map(e => e.kind).sort()).toEqual([BonusKindEnum.Blast, BonusKindEnum.Shield, BonusKindEnum.Speed].sort());
         expect(a.effect(BonusKindEnum.Speed, T0)!.strength).toBe(1.8);
         expect(a.effect(BonusKindEnum.Speed, T0)!.until).toEqual(at(5000));
         expect(a.effect(BonusKindEnum.Shield, T0)!.charges).toBe(3);
     });
 
-    it("энергия ускоряет заряд обеих шкал", () => {
-        const {battle, domain} = started([[A, P(0, 500)], [B, P(0, 0)]]);
-
-        battle.participant(A)!.addEffect(withEffect(BonusKindEnum.Charge, 2), T0);
-        run(domain, 0, 1000);
-
-        expect(charge(battle, A, AbilitySlotEnum.Up)).toBeCloseTo(0.2);
-        expect(charge(battle, A, AbilitySlotEnum.Down)).toBeCloseTo(0.2);
-    });
 });

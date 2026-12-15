@@ -2,7 +2,6 @@ import BonusKindEnum from "../enums/bonus-kind.enum";
 import RarityEnum from "../enums/rarity.enum";
 import WeaponPatternEnum from "../enums/weapon-pattern.enum";
 import WeaponRoleEnum from "../enums/weapon-role.enum";
-import AbilitySlotEnum from "../enums/ability-slot.enum";
 import ParticipantEntity from "../entities/participant.entity";
 import ActiveEffect from "../value-objects/active-effect.vo";
 import WeaponLoadout from "../value-objects/weapon-loadout.vo";
@@ -13,8 +12,8 @@ import RandomSource from "./random-source";
 export type LootConfig = {
     rarity: Record<RarityEnum, number>;
     bonuses: Record<BonusKindEnum, BonusConfig>;
-    /** Веса содержимого: бонус, основное оружие, второстепенное (DODGEPOINT-38). */
-    content: {bonus: number; primary: number; secondary: number};
+    /** Веса содержимого: бонус, основное оружие (DODGEPOINT-38; второстепенного нет — TASK-61). */
+    content: {bonus: number; primary: number};
 };
 
 /** Веса паттернов оружия в лутбоксах. */
@@ -25,7 +24,7 @@ export type PatternWeights = Record<WeaponPatternEnum, {weight: number}>;
  * появлении (по весам) и видны до подбора.
  *  - Бонус сразу действует: сердце восстанавливает жизни (не выше максимума),
  *    остальные — временные эффекты участника.
- *  - Оружие встаёт основным или в слот второстепенного (ParticipantEntity.equipSecondary).
+ *  - Оружие встаёт основным (второстепенного оружия нет — TASK-61).
  */
 export class LootTable {
     constructor(
@@ -44,7 +43,6 @@ export class LootTable {
         const category = this.pick({
             bonus: this.config.content.bonus,
             primary: this.config.content.primary,
-            secondary: this.config.content.secondary,
         });
         const pattern = category === "bonus" || category === null ? null : this.rollPattern();
 
@@ -52,7 +50,7 @@ export class LootTable {
             return bonusContent(this.rollBonus());
         }
 
-        return weaponContent(pattern, category === "primary" ? WeaponRoleEnum.Primary : WeaponRoleEnum.Secondary);
+        return weaponContent(pattern, WeaponRoleEnum.Primary);
     }
 
     rollBonus(): BonusKindEnum {
@@ -98,17 +96,9 @@ export class LootTable {
         }), now);
     }
 
-    /** Оружие в руки: основное — вместо основного; второстепенное — возвращает заменённый слот. */
-    equip(participant: ParticipantEntity, pattern: WeaponPatternEnum, role: WeaponRoleEnum, rarity: RarityEnum, now: Date): AbilitySlotEnum | null {
-        const weapon = WeaponLoadout.create(pattern, rarity);
-
-        if (role === WeaponRoleEnum.Primary) {
-            participant.equipPrimary(weapon);
-
-            return null;
-        }
-
-        return participant.equipSecondary(weapon, now);
+    /** Оружие в руки — новым основным. */
+    equip(participant: ParticipantEntity, pattern: WeaponPatternEnum, rarity: RarityEnum): void {
+        participant.equipPrimary(WeaponLoadout.create(pattern, rarity));
     }
 
     private weights<K extends string>(source: Record<K, {weight: number}>): Record<K, number> {

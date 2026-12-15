@@ -89,6 +89,9 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
         await service.join(BATTLE_ID, new ProfileId("stranger"));
         await service.join(new BattleId("missing"), A);
         await service.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId: B}));
+        // повтор того же отключения (error и close сокета, второй сокет) — не новое событие (TASK-52)
+        await service.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId: B}));
+        await service.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId: B}));
         await service.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: A}));
         await service.leave(BattleLeave.create({battleId: BATTLE_ID, profileId: BOT}));
 
@@ -126,7 +129,9 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
         const finished = logged[11];
 
         expect(finished.at).toEqual(later);
-        expect(finished.fields.duration_ms).toBe(later.getTime() - createdAt.getTime());
+        // битва создаётся в matched на несколько мс позже createdAt теста
+        expect(finished.fields.duration_ms).toBeLessThanOrEqual(later.getTime() - createdAt.getTime());
+        expect(finished.fields.duration_ms).toBeGreaterThan(later.getTime() - createdAt.getTime() - 1000);
         expect(finished.fields.standings).toHaveLength(3);
     });
 
@@ -243,5 +248,37 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
 
             expect(logged).toEqual([]);
         });
+    });
+    it("повторные BattleDisconnect одного отключения — одно событие; после возврата связи — снова (TASK-52)", async () => {
+        const {logged, logger} = operationLogger();
+        const store = new MemoryStateStore();
+        const service = new BattleService(
+            new BattleMatchedUseCase(store),
+            new BattleJoinUseCase(store),
+            {} as any,
+            new BattleLeaveUseCase(store),
+            new BattleDisconnectUseCase(store),
+            new BattleTickUseCase(store, 1),
+            {} as any,
+            {enqueue: jest.fn()} as any,
+            {broadcast: jest.fn()} as any,
+            {logIn: jest.fn(), logOut: jest.fn()} as any,
+            "started", "updated", "terminated", "properties",
+            1000, 1000,
+            undefined,
+            logger,
+        );
+        const disconnect = () => service.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId: B}));
+
+        await service.matched({battleId: BATTLE_ID, playerIds: [A, B], botIds: [], createdAt: new Date(), joined: [A, B]});
+        await service.join(BATTLE_ID, A);
+        await service.join(BATTLE_ID, B);
+
+        await Promise.all([disconnect(), disconnect(), disconnect()]);
+        await service.join(BATTLE_ID, B); // связь вернулась
+        await disconnect();
+        await disconnect();
+
+        expect(logged.filter(l => l.operation === BattleOperation.ParticipantDisconnected)).toHaveLength(2);
     });
 });

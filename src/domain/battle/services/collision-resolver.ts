@@ -20,6 +20,9 @@ import LootTable from "./loot-table";
  * (DODGEPOINT-38) — только если участник тапнул «взять» (hasPickRequest).
  */
 export class CollisionResolver {
+    /** Кто уже взял оружие на этом шаге — одно оружие за шаг. */
+    private readonly tookWeapon = new Set<ParticipantEntity>();
+
     constructor(
         private readonly projectileHitRule: ProjectileHitRule,
         private readonly pickupTouchRule: PickupTouchRule,
@@ -114,18 +117,20 @@ export class CollisionResolver {
     private resolvePickups(battle: BattleEntity, now: Date): BattleEvent[] {
         const events: BattleEvent[] = [];
 
+        this.tookWeapon.clear();
+
         for (const pickup of [...battle.pickups]) {
-            const collector = this.collector(battle, pickup, now);
+            const collector = this.collector(battle, pickup);
 
             if (!collector) {
                 continue;
             }
 
             const content = pickup.content;
-            let slot = null;
 
             if (content.kind === "Weapon") {
-                slot = this.lootTable.equip(collector, content.pattern, content.role, pickup.rarity, now);
+                this.lootTable.equip(collector, content.pattern, pickup.rarity);
+                this.tookWeapon.add(collector);
             } else {
                 this.lootTable.apply(collector, content.bonus, pickup.rarity, now);
                 battle.changeArena(this.lootTable.arenaChange(content.bonus, pickup.rarity));
@@ -139,7 +144,6 @@ export class CollisionResolver {
                 pickupId: pickup.id,
                 content,
                 rarity: pickup.rarity,
-                slot,
             });
         }
 
@@ -147,17 +151,17 @@ export class CollisionResolver {
     }
 
     /**
-     * Кто подбирает лутбокс: касающийся участник; оружие — только тапнувший «взять».
-     * Один тап — одно оружие: ближайшее из касающихся (тап расходуется при подборе).
+     * Кто подбирает лутбокс: касающийся участник. Оружие тоже берётся касанием, тап не
+     * нужен (TASK-55); касается нескольких — за шаг берёт одно, ближайшее.
      */
-    private collector(battle: BattleEntity, pickup: PickupEntity, now: Date): ParticipantEntity | null {
+    private collector(battle: BattleEntity, pickup: PickupEntity): ParticipantEntity | null {
         const touching = battle.participants.filter(p => this.pickupTouchRule.calculate(p, pickup));
 
         if (!pickup.isWeapon()) {
             return touching[0] ?? null;
         }
 
-        return touching.find(p => p.hasPickRequest(now) && this.isNearestWeapon(battle, p, pickup)) ?? null;
+        return touching.find(p => !this.tookWeapon.has(p) && this.isNearestWeapon(battle, p, pickup)) ?? null;
     }
 
     private isNearestWeapon(battle: BattleEntity, participant: ParticipantEntity, pickup: PickupEntity): boolean {

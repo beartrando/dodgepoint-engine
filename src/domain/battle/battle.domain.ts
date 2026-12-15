@@ -32,9 +32,7 @@ import PendingDeparture from "./services/pending-departure";
 import ArenaShrinker from "./services/arena-shrinker";
 import LootTable from "./services/loot-table";
 import Magnet from "./services/magnet";
-import AbilityRunner from "./services/abilities/ability-runner";
-import WeaponAbility from "./services/abilities/weapon.ability";
-import AbilityKindEnum from "./enums/ability-kind.enum";
+import TrainingArmory from "./services/training-armory";
 import ProfileId from "../profile/value-objects/profile-id.vo";
 import RandomSource, {mathRandomSource} from "./services/random-source";
 
@@ -77,6 +75,12 @@ export const buildBattleOperations = (
             participantFactory,
             targetSelector,
             config.participant.spawnInvulnerability,
+            new TrainingArmory({
+                distance: config.training.armoryDistance,
+                spacing: config.training.armorySpacing,
+                perRow: config.training.armoryPerRow,
+                radius: config.pickup.radius,
+            }),
         ),
         move: new BattleMoveOperation(
             statusStartedRule,
@@ -101,17 +105,14 @@ export const buildBattleOperations = (
             pickupSpawner,
             pendingDeparture,
             new ArenaShrinker(config.arena),
-            new AbilityRunner(
-                {
-                    [AbilityKindEnum.Weapon]: new WeaponAbility(firer),
-                },
-                config.ability,
-            ),
             new Magnet(config.loot.magnetSpeed),
             {
                 maxSpeed: config.participant.maxSpeed,
                 deceleration: config.participant.stopTime > 0
                     ? config.participant.maxSpeed / config.participant.stopTime
+                    : 0,
+                acceleration: config.participant.startTime > 0
+                    ? config.participant.maxSpeed / config.participant.startTime
                     : 0,
                 invulnerability: config.participant.invulnerability,
                 disconnectTimeout: config.participant.disconnectTimeout,
