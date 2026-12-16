@@ -42,7 +42,8 @@ type Vec2Cache = { x: number; y: number };
 type WeaponCache = { pattern: string; rarity: string; type?: string };
 
 /** Меч (TASK-56). */
-type SwordCache = { angle: number; health: number; touching?: string[] };
+/** touching: id врага → следующий удар, мс (TASK-66); старый формат — массив id. */
+type SwordCache = { angle: number; health: number; touching?: Record<string, number> | string[] };
 
 type MotionCache =
     | { kind: "Straight" }
@@ -171,6 +172,11 @@ const vec = (v: Vec2): Vec2Cache => ({x: v.x, y: v.y});
 const toVec = (v: Vec2Cache): Vec2 => new Vec2(v.x, v.y);
 const date = (value: string | null): Date | null => (value ? new Date(value) : null);
 const aimCache = (aim: AimVector): AimCache => ({x: aim.x, y: aim.y, fire: {x: aim.fire.x, y: aim.fire.y}});
+/** Старый формат (массив id) — удар сразу при следующем шаге. */
+const toTouching = (touching: SwordCache["touching"]): Map<string, number> => Array.isArray(touching)
+    ? new Map(touching.map(id => [id, 0]))
+    : new Map(Object.entries(touching ?? {}));
+
 const toAim = (aim: AimCache): AimVector => new AimVector(aim.x, aim.y, aim.fire ? new Vec2(aim.fire.x, aim.fire.y) : Vec2.zero);
 const weaponCache = (w: WeaponLoadout): WeaponCache => ({pattern: w.pattern, rarity: w.rarity, type: w.type});
 /** Паттерн из кэша; убранный (Ring, TASK-61) или неизвестный — Single. */
@@ -242,7 +248,7 @@ export class BattleCacheMapper {
                 pickRequestedUntil: p.pickRequestedUntil?.toISOString() ?? null,
                 leftReason: p.leftReason,
                 power: p.power,
-                swords: p.swords.map(sw => ({angle: sw.angle, health: sw.health, touching: [...sw.touching]})),
+                swords: p.swords.map(sw => ({angle: sw.angle, health: sw.health, touching: Object.fromEntries(sw.touching)})),
                 effects: p.effects.map(e => ({
                     kind: e.kind,
                     rarity: e.rarity,
@@ -341,7 +347,7 @@ export class BattleCacheMapper {
                 pickRequestedUntil: date(p.pickRequestedUntil ?? null),
                 leftReason: (p.leftReason as ParticipantLeftReasonEnum | null | undefined) ?? null,
                 power: p.power ?? 0,
-                swords: (p.swords ?? []).map(sw => new SwordEntity(sw.angle, sw.health, new Set(sw.touching ?? []))),
+                swords: (p.swords ?? []).map(sw => new SwordEntity(sw.angle, sw.health, toTouching(sw.touching))),
                 effects: (p.effects ?? []).filter(e => isBonus(e.kind)).map(e => ActiveEffect.create({
                     kind: e.kind as BonusKindEnum,
                     rarity: e.rarity as RarityEnum,

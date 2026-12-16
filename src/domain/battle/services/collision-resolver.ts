@@ -39,6 +39,7 @@ export class CollisionResolver {
         const swordEvents = this.swords?.resolve(
             battle,
             (victim, ownerId, damage) => this.damage(battle, victim, ownerId, now, invulnerability, damage),
+            now,
         ) ?? [];
 
         return [

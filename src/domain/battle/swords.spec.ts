@@ -15,7 +15,7 @@ import MoveVector from "./value-objects/move-vector.vo";
 import ProjectileId from "./value-objects/projectile-id.vo";
 import Radius from "./value-objects/radius.vo";
 import PickupId from "./value-objects/pickup-id.vo";
-import {bonusContent, swordsContent, weaponContent} from "./value-objects/loot-content.vo";
+import {bonusContent, isSwordsContent, swordsContent, weaponContent} from "./value-objects/loot-content.vo";
 import WeaponRoleEnum from "./enums/weapon-role.enum";
 import GameEnum from "./enums/game.enum";
 import LootTable from "./services/loot-table";
@@ -188,7 +188,7 @@ describe("Мечи: тип оружия и сила (TASK-56)", () => {
 });
 
 describe("Мечи: столкновения (TASK-56)", () => {
-    it("снаряд урона 1 о меч здоровья 2: снаряд гаснет, меч −1; второй — меч ломается, падает «усиление»", () => {
+    it("снаряд урона 1 о меч здоровья 2: снаряд гаснет, меч −1; второй — меч ломается, падает лутбокс с мечом (TASK-67)", () => {
         const {battle} = started([[A, P(0, 0)], [B, P(500, 0)]]);
         const a = battle.participant(A)!;
 
@@ -206,7 +206,7 @@ describe("Мечи: столкновения (TASK-56)", () => {
 
         expect(a.swords).toHaveLength(1);
         expect(a.power).toBe(0);
-        expect(battle.pickups.map(p => p.content)).toEqual([bonusContent(BonusKindEnum.WeaponBoost)]);
+        expect(battle.pickups.map(p => p.content)).toEqual([swordsContent()]);
     });
 
     it("пробивания нет (TASK-65): меч здоровья 2 держит два снаряда, оба гаснут", () => {
@@ -253,6 +253,34 @@ describe("Мечи: столкновения (TASK-56)", () => {
 
         expect(b.swords).toEqual([]);
         expect(a.swords[0].health).toBeCloseTo(1.5);
+    });
+
+    it("меч касается врага (TASK-66): удар сразу и каждые 0.2 с; длинный шаг — несколько ударов; отошёл — счёт заново", () => {
+        const {battle} = started([[A, P(0, 0)], [B, P(45, 0)]]);
+        const a = battle.participant(A)!;
+        const b = battle.participant(B)!;
+        const hits: number[] = [];
+        const damage = (victim: ParticipantEntity, _owner: ProfileId, amount: number) => {
+            hits.push(amount);
+
+            return [];
+        };
+
+        swordsman(a, [0]);
+        arena.resolve(battle, damage, at(0));
+        arena.resolve(battle, damage, at(100));
+        expect(hits).toHaveLength(1);
+        arena.resolve(battle, damage, at(200));
+        expect(hits).toHaveLength(2);
+        // Шаг на 0.6 с: прошло три интервала — три удара.
+        arena.resolve(battle, damage, at(800));
+        expect(hits).toHaveLength(5);
+
+        b.position = P(500, 0);
+        arena.resolve(battle, damage, at(850));
+        b.position = P(45, 0);
+        arena.resolve(battle, damage, at(900));
+        expect(hits).toHaveLength(6);
     });
 
     it("меч о игрока: урон 2 при новом касании, пока касается — повторно нет", () => {
@@ -570,5 +598,27 @@ describe("Сила стрелка — выстрелы за цикл (TASK-65)",
         }
 
         expect(fired).toEqual([0, 5, 10, 15]);
+    });
+});
+
+describe("Сломанный меч — лутбокс с мечом (TASK-67)", () => {
+    it("мечник поднимает свой упавший меч — меч назад", () => {
+        const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
+        const a = battle.participant(A)!;
+
+        swordsman(a, [0, Math.PI]);
+        const tip = P(45, 0);
+        projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
+        projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
+        arena.resolve(battle, noDamage);
+        arena.resolve(battle, noDamage);
+        expect(a.swords).toHaveLength(1);
+
+        const box = battle.pickups.find(p => isSwordsContent(p.content))!;
+        a.position = box.position;
+        domain.tick(at(50), 0.05);
+
+        expect(battle.pickups).toEqual([]);
+        expect(a.swords).toHaveLength(2);
     });
 });

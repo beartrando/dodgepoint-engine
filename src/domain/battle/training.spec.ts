@@ -67,7 +67,7 @@ describe("тренировочная битва (TASK-2)", () => {
 
         expect(shooters).toEqual(["human"]);
         expect(moved).toBe(true);
-        expect(livesLost).toBe(0);
+        expect(livesLost).toBeLessThanOrEqual(0); // сердце может прибавить жизнь, урона нет
     });
 
     it("в обычной битве стреляют оба", () => {

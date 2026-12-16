@@ -355,8 +355,10 @@ export const domainBattleConfig = {
         health: env("BATTLE_SWORD_HEALTH", 2),
         /** За сколько секунд здоровье восстанавливается с нуля до полного. */
         regenTime: env("BATTLE_SWORD_REGEN_TIME", 5),
-        /** Урон игроку при касании. */
+        /** Урон игроку за удар. */
         damage: env("BATTLE_SWORD_DAMAGE", 2),
+        /** Удар раз в столько секунд, пока меч касается врага (TASK-66); первое касание — сразу. */
+        hitInterval: env("BATTLE_SWORD_HIT_INTERVAL", 0.2),
         /** Скорость вращения без стика, оборотов в секунду. */
         speed: env("BATTLE_SWORD_SPEED", 1),
         /**

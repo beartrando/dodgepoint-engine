@@ -36,7 +36,7 @@ const battle = () => {
         weapon: Weapon.of(WeaponKindEnum.Basic, domainBattleConfig.weapons),
         primary: WeaponLoadout.swords(),
         power: 1,
-        swords: [new SwordEntity(0, 2, new Set(["x"])), new SwordEntity(Math.PI / 2, 0.5)],
+        swords: [new SwordEntity(0, 2, new Map([["x", 1234]])), new SwordEntity(Math.PI / 2, 0.5)],
     });
 
     entity.participants.push(me);
@@ -82,7 +82,7 @@ describe("Мечи: снимок и Redis (TASK-56)", () => {
 
         expect(me.isSwordsman()).toBe(true);
         expect(me.power).toBe(1);
-        expect(me.swords.map(s => [s.angle, s.health, [...s.touching]])).toEqual([[0, 2, ["x"]], [Math.PI / 2, 0.5, []]]);
+        expect(me.swords.map(s => [s.angle, s.health, [...s.touching]])).toEqual([[0, 2, [["x", 1234]]], [Math.PI / 2, 0.5, []]]);
         expect(restored.projectiles[0].damage).toBe(4);
         expect(isSwordsContent(restored.pickups[0].content)).toBe(true);
     });

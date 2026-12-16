@@ -3,13 +3,14 @@ import Vec2 from "../../common/value-objects/vec2.vo";
 /**
  * Меч мечника (TASK-56): вращается на орбите вокруг владельца. Здоровье тратится
  * о чужое оружие (снаряд, луч, меч) и восстанавливается со временем; 0 — сломан.
- * touching — кого меч касается сейчас: урон игроку — только при новом касании.
+ * touching — кого меч касается сейчас: id врага → когда следующий удар (мс, TASK-66).
+ * Касание прервалось — запись уходит, новое касание ранит сразу.
  */
 export class SwordEntity {
     constructor(
         public angle: number,
         public health: number,
-        public touching: Set<string> = new Set(),
+        public touching: Map<string, number> = new Map(),
     ) {
     }
 

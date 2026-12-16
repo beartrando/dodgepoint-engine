@@ -5,11 +5,10 @@ import SwordEntity from "../entities/sword.entity";
 import PickupEntity from "../entities/pickup.entity";
 import PickupKindEnum from "../enums/pickup-kind.enum";
 import RarityEnum from "../enums/rarity.enum";
-import BonusKindEnum from "../enums/bonus-kind.enum";
 import Radius from "../value-objects/radius.vo";
 import ProfileId from "../../profile/value-objects/profile-id.vo";
 import Vec2 from "../../common/value-objects/vec2.vo";
-import {bonusContent} from "../value-objects/loot-content.vo";
+import {swordsContent} from "../value-objects/loot-content.vo";
 
 export type SwordConfig = {
     /** Радиус орбиты, ед. */
@@ -19,8 +18,10 @@ export type SwordConfig = {
     health: number;
     /** С нуля до полного здоровья, с; ≤ 0 — не восстанавливается. */
     regenTime: number;
-    /** Урон игроку при касании. */
+    /** Урон игроку за удар. */
     damage: number;
+    /** Удар раз в столько секунд, пока меч касается врага (TASK-66); нет — 0.2. */
+    hitInterval?: number;
     /** Оборотов в секунду без стика. */
     speed: number;
     /** Залипание в направлении стика: скорость × (1 − sticky·s·cos). */
@@ -48,9 +49,10 @@ type Placed = {owner: ParticipantEntity; sword: SwordEntity; position: Vec2};
  *    меч здоровья 2 держит два попадания);
  *  - луч лазера ранит меч на свой урон один раз за выстрел и летит дальше;
  *  - меч о меч: оба теряют меньшее из здоровий — слабый ломается (равные — оба);
- *  - меч о игрока: урон damage при новом касании (пока касается — повторно нет).
+ *  - меч о игрока: урон damage сразу при касании и затем каждые hitInterval с, пока
+ *    касается (TASK-66); длинный шаг — несколько ударов по числу прошедших интервалов.
  *    Сам меч об игрока не тупится. Бот тренировки (holdsFire) мечами не ранит.
- * Сломанный меч исчезает у владельца (сила −1) и падает бонусом «усиление оружия».
+ * Сломанный меч исчезает у владельца (сила −1) и падает лутбоксом с мечом (TASK-67).
  */
 export class SwordArena {
     constructor(private readonly config: SwordConfig) {
@@ -80,7 +82,7 @@ export class SwordArena {
     }
 
     /** Столкновения мечей; damage — урон игроку. */
-    resolve(battle: BattleEntity, damage: DamageFn): BattleEvent[] {
+    resolve(battle: BattleEntity, damage: DamageFn, now: Date = new Date(0)): BattleEvent[] {
         const placed = this.placed(battle);
 
         if (!placed.length) {
@@ -93,7 +95,7 @@ export class SwordArena {
         this.beams(battle, placed, broken);
         this.clashes(placed, broken);
 
-        const events = this.strikes(battle, placed, broken, damage);
+        const events = this.strikes(battle, placed, broken, damage, now.getTime());
 
         this.drop(battle, placed, broken);
 
@@ -188,8 +190,9 @@ export class SwordArena {
         }
     }
 
-    private strikes(battle: BattleEntity, placed: Placed[], broken: Set<SwordEntity>, damage: DamageFn): BattleEvent[] {
+    private strikes(battle: BattleEntity, placed: Placed[], broken: Set<SwordEntity>, damage: DamageFn, nowMs: number): BattleEvent[] {
         const events: BattleEvent[] = [];
+        const intervalMs = Math.max(1, (this.config.hitInterval ?? 0.2) * 1000);
 
         for (const item of placed) {
             // Бот тренировки (holdsFire, TASK-2) мечами не ранит, как и не стреляет.
@@ -197,7 +200,7 @@ export class SwordArena {
                 continue;
             }
 
-            const touching = new Set<string>();
+            const touching = new Map<string, number>();
 
             for (const victim of battle.activeParticipants()) {
                 if (
@@ -207,11 +210,15 @@ export class SwordArena {
                     continue;
                 }
 
-                touching.add(victim.id.value);
+                // Первое касание — удар сразу; дальше — каждые intervalMs, сколько их прошло.
+                let due = item.sword.touching.get(victim.id.value) ?? nowMs;
 
-                if (!item.sword.touching.has(victim.id.value)) {
+                while (due <= nowMs && victim.isActive()) {
                     events.push(...damage(victim, item.owner.id, this.config.damage));
+                    due += intervalMs;
                 }
+
+                touching.set(victim.id.value, due);
             }
 
             item.sword.touching = touching;
@@ -231,7 +238,8 @@ export class SwordArena {
                 id: battle.nextPickupId(),
                 kind: PickupKindEnum.Lootbox,
                 rarity: RarityEnum.Common,
-                content: bonusContent(BonusKindEnum.WeaponBoost),
+                // Сломанный меч падает лутбоксом с мечом (TASK-67): поднял — меч назад.
+                content: swordsContent(),
                 position: battle.map.clamp(item.position, 0),
                 radius: new Radius(this.config.pickupRadius),
             }));
