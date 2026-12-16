@@ -44,8 +44,8 @@ type Placed = {owner: ParticipantEntity; sword: SwordEntity; position: Vec2};
  * Здоровье восстанавливается за regenTime с.
  *
  * Столкновения (только с чужим):
- *  - снаряд с уроном d о меч со здоровьем h: d > h — меч ломается, снаряд летит
- *    дальше с d − h; иначе снаряд гаснет, меч теряет d;
+ *  - снаряд о меч: снаряд гаснет, меч теряет урон снаряда (1, TASK-65 — пробивания нет;
+ *    меч здоровья 2 держит два попадания);
  *  - луч лазера ранит меч на свой урон один раз за выстрел и летит дальше;
  *  - меч о меч: оба теряют меньшее из здоровий — слабый ломается (равные — оба);
  *  - меч о игрока: урон damage при новом касании (пока касается — повторно нет).
@@ -126,16 +126,7 @@ export class SwordArena {
                     continue;
                 }
 
-                const damage = projectile.damage;
-
-                if (damage > item.sword.health + 1e-9) {
-                    projectile.damage = damage - item.sword.health;
-                    item.sword.health = 0;
-                    broken.add(item.sword);
-                    continue;
-                }
-
-                item.sword.absorb(damage);
+                item.sword.absorb(projectile.damage);
 
                 if (item.sword.isBroken()) {
                     broken.add(item.sword);

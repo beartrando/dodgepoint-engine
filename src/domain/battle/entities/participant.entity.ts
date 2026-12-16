@@ -226,8 +226,13 @@ export class ParticipantEntity {
         }
     }
 
-    /** Урон снаряда стрелка (TASK-56). */
+    /** Урон снаряда и луча — всегда 1 (TASK-65): сила стрелка — частота выстрелов. */
     projectileDamage(): number {
+        return 1;
+    }
+
+    /** Выстрелов автоогня за цикл (TASK-65): 1 + сила оружия, равномерно. */
+    shotsPerCycle(): number {
         return 1 + this.power;
     }
 
@@ -393,9 +398,11 @@ export class ParticipantEntity {
      */
     takeAutoFireShots(now: Date, dt: number, intervalMultiplier: number = 1): number {
         const nowMs = now.getTime();
-        // Бонус «пуля» (DODGEPOINT-37) делит интервал; паттерн основного оружия (DODGEPOINT-38) — умножает.
+        // Бонус «пуля» (DODGEPOINT-37) делит интервал; паттерн основного оружия (DODGEPOINT-38) — умножает;
+        // сила оружия (TASK-65) — ещё делит на 1 + power: выстрелы цикла идут равномерно.
         const intervalMs = this.weapon.autoFireInterval * intervalMultiplier * 1000
-            / this.effectStrength(BonusKindEnum.FireRate, now, 1);
+            / this.effectStrength(BonusKindEnum.FireRate, now, 1)
+            / this.shotsPerCycle();
         let readyAt = Math.max(this.autoFireReadyAt.getTime(), nowMs - dt * 1000);
 
         if (readyAt > nowMs) {

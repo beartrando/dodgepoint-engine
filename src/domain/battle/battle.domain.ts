@@ -84,6 +84,7 @@ export const buildBattleOperations = (
                 radius: config.pickup.radius,
             }),
             config.swords.health,
+            config.participant.startWithSwords > 0,
         ),
         move: new BattleMoveOperation(
             statusStartedRule,

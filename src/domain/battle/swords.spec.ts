@@ -129,7 +129,7 @@ describe("Мечи: тип оружия и сила (TASK-56)", () => {
         expect(a.swords).toHaveLength(1);
     });
 
-    it("мечник подбирает стрельбу — стрелок, мечей нет, сила сохраняется и идёт в урон снаряда", () => {
+    it("мечник подбирает стрельбу — стрелок, мечей нет, сила сохраняется; урон снаряда 1 (TASK-65)", () => {
         const {battle} = started([[A, P(0, 0)], [B, P(0, -300)]]);
         const a = battle.participant(A)!;
 
@@ -141,10 +141,11 @@ describe("Мечи: тип оружия и сила (TASK-56)", () => {
         expect(a.power).toBe(2);
 
         new WeaponFirer(domainBattleConfig.patterns).fire(battle, a, battle.participant(B)!, T0, a.primary);
-        expect(battle.projectiles.map(p => p.damage)).toEqual([3]);
+        expect(battle.projectiles.map(p => p.damage)).toEqual([1]);
+        expect(a.shotsPerCycle()).toBe(3);
     });
 
-    it("усиление: стрелку +1 урон снаряда, мечнику +1 меч", () => {
+    it("усиление: стрелку +1 выстрел за цикл (TASK-65), мечнику +1 меч", () => {
         const {battle} = started([[A, P(0, 0)], [B, P(500, 0)]]);
         const a = battle.participant(A)!;
         const b = battle.participant(B)!;
@@ -153,7 +154,8 @@ describe("Мечи: тип оружия и сила (TASK-56)", () => {
         a.boost();
         b.boost();
 
-        expect(a.projectileDamage()).toBe(2);
+        expect(a.projectileDamage()).toBe(1);
+        expect(a.shotsPerCycle()).toBe(2);
         expect(b.swords).toHaveLength(2);
     });
 
@@ -207,19 +209,23 @@ describe("Мечи: столкновения (TASK-56)", () => {
         expect(battle.pickups.map(p => p.content)).toEqual([bonusContent(BonusKindEnum.WeaponBoost)]);
     });
 
-    it("снаряд урона 3 пробивает меч здоровья 2 и летит дальше с уроном 1", () => {
+    it("пробивания нет (TASK-65): меч здоровья 2 держит два снаряда, оба гаснут", () => {
         const {battle} = started([[A, P(0, 0)], [B, P(500, 0)]]);
         const a = battle.participant(A)!;
 
         swordsman(a, [0]);
         const tip = P(45, 0);
-        const shot = projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 3);
+        projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
+        arena.resolve(battle, noDamage);
 
+        expect(a.swords).toHaveLength(1);
+        expect(battle.projectiles).toEqual([]);
+
+        projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
         arena.resolve(battle, noDamage);
 
         expect(a.swords).toEqual([]);
-        expect(battle.projectiles).toEqual([shot]);
-        expect(shot.damage).toBeCloseTo(1);
+        expect(battle.projectiles).toEqual([]);
     });
 
     it("свой снаряд свой меч не трогает", () => {
@@ -292,7 +298,7 @@ describe("Мечи: столкновения (TASK-56)", () => {
         expect(hits).toEqual([]);
     });
 
-    it("снаряд игроку — урон 1 + сила стрелка", () => {
+    it("снаряд игроку — урон снаряда (из поля снаряда)", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -100)]]);
         const b = battle.participant(B)!;
 
@@ -480,5 +486,89 @@ describe("Spin Sword Arena: битва только с мечами (TASK-60)", 
 
         expect(a.swords).toEqual([]);
         expect(a.effects.map(e => e.kind)).toEqual([BonusKindEnum.FireRate]);
+    });
+});
+
+describe("Старт мечником во всех играх (TASK-64)", () => {
+    const join = (startWithSwords: number) => {
+        const battle = BattleEntity.create({
+            id: new BattleId("battle-1"),
+            playerIds: new BattlePlayerIds([A]),
+            status: new BattleStatus(BattleStatusEnum.Matched),
+        });
+        const cfg = {...config(), participant: {...config().participant, startWithSwords}};
+        const domain = BattleDomain.of(battle, buildBattleOperations(cfg, new SpawnPointResolver(fixed(0.5)), fixed(0)));
+
+        domain.init([A], T0);
+        domain.join(A, T0);
+
+        return battle.participant(A)!;
+    };
+
+    it("Dodgepoint: вход мечником с одним мечом; выключено — стрелком", () => {
+        const a = join(1);
+
+        expect(a.isSwordsman()).toBe(true);
+        expect(a.swords).toHaveLength(1);
+        expect(join(0).isSwordsman()).toBe(false);
+    });
+
+    it("мечник подбирает стрельбу — стрелок", () => {
+        const a = join(1);
+
+        a.equipPrimary(WeaponLoadout.create(WeaponPatternEnum.Single));
+
+        expect(a.isSwordsman()).toBe(false);
+        expect(a.swords).toEqual([]);
+    });
+});
+
+describe("Сила стрелка — выстрелы за цикл (TASK-65)", () => {
+    const shots = (boosts: number): number => {
+        const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -300)]]);
+        const a = battle.participant(A)!;
+
+        a.equipPrimary(WeaponLoadout.create(WeaponPatternEnum.Single));
+        for (let i = 0; i < boosts; i++) a.boost();
+        a.selectTarget(B);
+        a.autoFireReadyAt = T0;
+        // Один цикл автоогня (интервал оружия × паттерн), 20 шагов; последний — раньше конца цикла.
+        const cycle = a.weapon.autoFireInterval * new WeaponFirer(domainBattleConfig.patterns).primaryInterval(a.primary) * 1000;
+        // Шаг длинный (интервал в тестовом конфиге большой) — снаряд улетает за тот же шаг,
+        // поэтому считаем выстрелы по вызовам WeaponFirer.fire.
+        const fire = jest.spyOn(WeaponFirer.prototype, "fire");
+        for (let t = 0; t < 20; t++) {
+            // Не выпасть по таймауту бездействия на длинных шагах.
+            [a, battle.participant(B)!].forEach(p => p.seen(at(t * cycle / 20)));
+            domain.tick(at(t * cycle / 20), cycle / 20 / 1000);
+        }
+        const count = fire.mock.calls.filter(([, shooter]) => shooter === a).length;
+        fire.mockRestore();
+
+        return count;
+    };
+
+    it("за один интервал автоогня (1 с): без усилений 1 выстрел, одно — 2, три — 4", () => {
+        expect(shots(0)).toBe(1);
+        expect(shots(1)).toBe(2);
+        expect(shots(3)).toBe(4);
+    });
+
+    it("выстрелы цикла идут равномерно", () => {
+        const {battle} = started([[A, P(0, 0)]]);
+        const a = battle.participant(A)!;
+
+        a.equipPrimary(WeaponLoadout.create(WeaponPatternEnum.Single));
+        a.boost();
+        a.boost();
+        a.boost();
+        a.autoFireReadyAt = T0;
+        const cycle = a.weapon.autoFireInterval * 1000;
+        const fired: number[] = [];
+        for (let t = 0; t < 20; t++) {
+            if (a.takeAutoFireShots(at(t * cycle / 20), cycle / 20 / 1000) > 0) fired.push(t);
+        }
+
+        expect(fired).toEqual([0, 5, 10, 15]);
     });
 });

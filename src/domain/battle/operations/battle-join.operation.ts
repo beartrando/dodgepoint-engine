@@ -32,6 +32,8 @@ export class BattleJoinOperation {
         private readonly trainingArmory: TrainingArmory | null = null,
         /** Здоровье меча (TASK-56): в Spin Sword Arena участник входит с одним мечом. */
         private readonly swordHealth: number = 2,
+        /** Вход мечником во всех играх (TASK-64). */
+        private readonly startWithSwords: boolean = false,
     ) {
     }
 
@@ -61,8 +63,8 @@ export class BattleJoinOperation {
         participant.seen(now);
         entity.removePending(profileId);
 
-        // Spin Sword Arena (TASK-60): каждый вход — мечником с одним мечом.
-        if (entity.swordsOnly()) {
+        // Каждый вход — мечником с одним мечом: всегда в Spin Sword Arena (TASK-60), в остальных — по настройке (TASK-64).
+        if (entity.swordsOnly() || this.startWithSwords) {
             participant.equipPrimary(WeaponLoadout.swords(), this.swordHealth);
         }
 

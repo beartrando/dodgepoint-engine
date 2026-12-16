@@ -102,18 +102,23 @@ export const domainBattleConfig = {
 
     participant: {
         /** Максимальная скорость, ед/с. */
-        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 65),
+        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 97.5),
         /**
          * Время остановки с полной скорости без ввода, с (DODGEPOINT-15): скорость
          * гасится равномерно. 0 — мгновенная остановка. Выбывание, выход и потеря
          * связи — остановка сразу.
          */
-        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 3),
+        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 2),
         /**
          * Разгон с места до полной скорости, секунды (TASK-54): скорость меняется к
          * целевой равномерно, смена направления — тоже плавно. 0 — мгновенно.
          */
-        startTime: env("BATTLE_PARTICIPANT_START_TIME", 3),
+        startTime: env("BATTLE_PARTICIPANT_START_TIME", 2),
+        /**
+         * Вход в бой мечником с одним мечом (TASK-64), во всех играх и у ботов; стрельба —
+         * после подбора оружия-стрельбы. 0 — входит стрелком (в Spin Sword Arena мечи всегда).
+         */
+        startWithSwords: env("BATTLE_PARTICIPANT_START_WITH_SWORDS", 1),
         /** Хитбокс участника. */
         radius: env("BATTLE_PARTICIPANT_RADIUS", 18),
         /** Жизни на старте. */
