@@ -102,18 +102,18 @@ export const domainBattleConfig = {
 
     participant: {
         /** Максимальная скорость, ед/с. */
-        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 97.5),
+        maxSpeed: env("BATTLE_PARTICIPANT_MAX_SPEED", 195),
         /**
          * Время остановки с полной скорости без ввода, с (DODGEPOINT-15): скорость
          * гасится равномерно. 0 — мгновенная остановка. Выбывание, выход и потеря
          * связи — остановка сразу.
          */
-        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 1),
+        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 0.5),
         /**
          * Разгон с места до полной скорости, секунды (TASK-54): скорость меняется к
          * целевой равномерно, смена направления — тоже плавно. 0 — мгновенно.
          */
-        startTime: env("BATTLE_PARTICIPANT_START_TIME", 1),
+        startTime: env("BATTLE_PARTICIPANT_START_TIME", 0.5),
         /**
          * Вход в бой мечником с одним мечом (TASK-64), во всех играх и у ботов; стрельба —
          * после подбора оружия-стрельбы. 0 — входит стрелком (в Spin Sword Arena мечи всегда).
@@ -147,8 +147,8 @@ export const domainBattleConfig = {
     weapons: {
         [WeaponKindEnum.Basic]: {
             autoFireInterval: env("BATTLE_WEAPON_BASIC_AUTO_FIRE_INTERVAL", 0.96),
-            projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 130),
-            projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 5),
+            projectileSpeed: env("BATTLE_WEAPON_BASIC_PROJECTILE_SPEED", 260),
+            projectileLifetime: env("BATTLE_WEAPON_BASIC_PROJECTILE_LIFETIME", 2.5),
             projectileRadius: env("BATTLE_WEAPON_BASIC_PROJECTILE_RADIUS", 5),
             maxAimAngle: env("BATTLE_WEAPON_BASIC_MAX_AIM_ANGLE", 45),
         },
