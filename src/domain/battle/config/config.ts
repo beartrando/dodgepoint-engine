@@ -108,12 +108,12 @@ export const domainBattleConfig = {
          * гасится равномерно. 0 — мгновенная остановка. Выбывание, выход и потеря
          * связи — остановка сразу.
          */
-        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 2),
+        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 1),
         /**
          * Разгон с места до полной скорости, секунды (TASK-54): скорость меняется к
          * целевой равномерно, смена направления — тоже плавно. 0 — мгновенно.
          */
-        startTime: env("BATTLE_PARTICIPANT_START_TIME", 2),
+        startTime: env("BATTLE_PARTICIPANT_START_TIME", 1),
         /**
          * Вход в бой мечником с одним мечом (TASK-64), во всех играх и у ботов; стрельба —
          * после подбора оружия-стрельбы. 0 — входит стрелком (в Spin Sword Arena мечи всегда).

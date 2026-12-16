@@ -33,8 +33,8 @@ describe("domainBattleConfig — темп боя", () => {
         const basic = config.weapons[WeaponKindEnum.Basic];
 
         expect(config.participant.maxSpeed).toBe(97.5);
-        expect(config.participant.startTime).toBe(2);
-        expect(config.participant.stopTime).toBe(2);
+        expect(config.participant.startTime).toBe(1);
+        expect(config.participant.stopTime).toBe(1);
         expect(basic.projectileSpeed).toBe(130);
         expect(basic.autoFireInterval).toBe(0.96);
     });
