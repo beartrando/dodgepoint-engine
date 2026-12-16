@@ -8,7 +8,8 @@ import RarityEnum from "../enums/rarity.enum";
 import Radius from "../value-objects/radius.vo";
 import ProfileId from "../../profile/value-objects/profile-id.vo";
 import Vec2 from "../../common/value-objects/vec2.vo";
-import {swordsContent} from "../value-objects/loot-content.vo";
+import BonusKindEnum from "../enums/bonus-kind.enum";
+import {bonusContent} from "../value-objects/loot-content.vo";
 
 export type SwordConfig = {
     /** Радиус орбиты, ед. */
@@ -52,10 +53,15 @@ type Placed = {owner: ParticipantEntity; sword: SwordEntity; position: Vec2};
  *  - меч о игрока: урон damage сразу при касании и затем каждые hitInterval с, пока
  *    касается (TASK-66); длинный шаг — несколько ударов по числу прошедших интервалов.
  *    Сам меч об игрока не тупится. Бот тренировки (holdsFire) мечами не ранит.
- * Сломанный меч исчезает у владельца (сила −1) и падает лутбоксом с мечом (TASK-67).
+ * Сломанный меч исчезает у владельца (сила −1) и падает бонусом: усиление, скорострельность,
+ * мультивыстрел или взрыв (TASK-69).
  */
 export class SwordArena {
-    constructor(private readonly config: SwordConfig) {
+    /** dropBonus — что падает со сломанного меча (TASK-69); нет — усиление. */
+    constructor(
+        private readonly config: SwordConfig,
+        private readonly dropBonus: () => BonusKindEnum = () => BonusKindEnum.WeaponBoost,
+    ) {
     }
 
     /** Повернуть мечи и восстановить здоровье за dt. */
@@ -238,8 +244,9 @@ export class SwordArena {
                 id: battle.nextPickupId(),
                 kind: PickupKindEnum.Lootbox,
                 rarity: RarityEnum.Common,
-                // Сломанный меч падает лутбоксом с мечом (TASK-67): поднял — меч назад.
-                content: swordsContent(),
+                // Сломанный меч падает бонусом (TASK-69): усиление или бонус стрелка,
+                // мечнику любой из них — +1 меч; не лутбокс мечей.
+                content: bonusContent(this.dropBonus()),
                 position: battle.map.clamp(item.position, 0),
                 radius: new Radius(this.config.pickupRadius),
             }));

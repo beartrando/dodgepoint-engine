@@ -145,7 +145,7 @@ export class CollisionResolver {
                 this.lootTable.equip(collector, content.pattern, pickup.rarity, isSwordsContent(content) || battle.swordsOnly());
                 this.tookWeapon.add(collector);
             } else {
-                this.lootTable.apply(collector, content.bonus, pickup.rarity, now, battle.swordsOnly());
+                this.lootTable.apply(collector, content.bonus, pickup.rarity, now);
                 battle.changeArena(this.lootTable.arenaChange(content.bonus, pickup.rarity));
             }
 

@@ -88,14 +88,25 @@ export class LootTable {
     }
 
     /**
-     * Бонус редкости rarity сразу действует на участника. swordsOnly — Spin Sword Arena
-     * (TASK-60): скорострельность, мультивыстрел и взрыв действуют как усиление (+1 меч).
+     * Что выпадает со сломанного меча (TASK-69): усиление или бонус стрелка —
+     * по их весам из конфига лута.
      */
-    apply(participant: ParticipantEntity, bonus: BonusKindEnum, rarity: RarityEnum, now: Date, swordsOnly: boolean = false): void {
+    rollSwordDrop(): BonusKindEnum {
+        const kinds = [BonusKindEnum.WeaponBoost, ...SHOOTING_BONUSES];
+
+        return this.pick(Object.fromEntries(kinds.map(k => [k, this.config.bonuses[k].weight])) as Record<BonusKindEnum, number>)
+            ?? BonusKindEnum.WeaponBoost;
+    }
+
+    /**
+     * Бонус редкости rarity сразу действует на участника. Мечнику (в любой игре, TASK-69)
+     * скорострельность, мультивыстрел и взрыв — как усиление: +1 меч.
+     */
+    apply(participant: ParticipantEntity, bonus: BonusKindEnum, rarity: RarityEnum, now: Date): void {
         const config = this.config.bonuses[bonus];
         const strength = config.strength[rarity];
 
-        if (bonus === BonusKindEnum.WeaponBoost || (swordsOnly && SHOOTING_BONUSES.includes(bonus))) {
+        if (bonus === BonusKindEnum.WeaponBoost || (participant.isSwordsman() && SHOOTING_BONUSES.includes(bonus))) {
             participant.boost(this.swordHealth);
             return;
         }

@@ -15,7 +15,7 @@ import MoveVector from "./value-objects/move-vector.vo";
 import ProjectileId from "./value-objects/projectile-id.vo";
 import Radius from "./value-objects/radius.vo";
 import PickupId from "./value-objects/pickup-id.vo";
-import {bonusContent, isSwordsContent, swordsContent, weaponContent} from "./value-objects/loot-content.vo";
+import {bonusContent, swordsContent, weaponContent} from "./value-objects/loot-content.vo";
 import WeaponRoleEnum from "./enums/weapon-role.enum";
 import GameEnum from "./enums/game.enum";
 import LootTable from "./services/loot-table";
@@ -188,7 +188,7 @@ describe("Мечи: тип оружия и сила (TASK-56)", () => {
 });
 
 describe("Мечи: столкновения (TASK-56)", () => {
-    it("снаряд урона 1 о меч здоровья 2: снаряд гаснет, меч −1; второй — меч ломается, падает лутбокс с мечом (TASK-67)", () => {
+    it("снаряд урона 1 о меч здоровья 2: снаряд гаснет, меч −1; второй — меч ломается, падает бонус (TASK-69)", () => {
         const {battle} = started([[A, P(0, 0)], [B, P(500, 0)]]);
         const a = battle.participant(A)!;
 
@@ -206,7 +206,7 @@ describe("Мечи: столкновения (TASK-56)", () => {
 
         expect(a.swords).toHaveLength(1);
         expect(a.power).toBe(0);
-        expect(battle.pickups.map(p => p.content)).toEqual([swordsContent()]);
+        expect(battle.pickups.map(p => p.content)).toEqual([bonusContent(BonusKindEnum.WeaponBoost)]);
     });
 
     it("пробивания нет (TASK-65): меч здоровья 2 держит два снаряда, оба гаснут", () => {
@@ -502,7 +502,7 @@ describe("Spin Sword Arena: битва только с мечами (TASK-60)", 
         expect(battle.pickups.filter(p => p.isWeapon()).map(p => p.content)).toEqual([swordsContent()]);
     });
 
-    it("Dodgepoint как раньше: вход стрелком, бонус стрельбы — эффект", () => {
+    it("Dodgepoint: стрелку бонус стрельбы — эффект (TASK-69)", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
         const a = battle.participant(A)!;
 
@@ -601,24 +601,55 @@ describe("Сила стрелка — выстрелы за цикл (TASK-65)",
     });
 });
 
-describe("Сломанный меч — лутбокс с мечом (TASK-67)", () => {
-    it("мечник поднимает свой упавший меч — меч назад", () => {
+describe("Мечник одинаково во всех играх; сломанный меч падает бонусом (TASK-69)", () => {
+    const box = (battle: BattleEntity, id: string, content: ReturnType<typeof swordsContent>, at: Vec2) => battle.addPickup(PickupEntity.create({
+        id: new PickupId(id), rarity: RarityEnum.Common, content, position: at, radius: new Radius(14),
+    }));
+
+    it("Dodgepoint: мечнику скорострельность, мультивыстрел и взрыв — по +1 мечу, эффектов нет", () => {
         const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
         const a = battle.participant(A)!;
+        battle.pickups = [];
+        swordsman(a, [0]);
+
+        [BonusKindEnum.FireRate, BonusKindEnum.Multishot, BonusKindEnum.Blast].forEach((bonus, i) => {
+            box(battle, `b${i}`, bonusContent(bonus), a.position);
+            domain.tick(at(50 + i * 50), 0.05);
+        });
+
+        expect(a.swords).toHaveLength(4);
+        expect(a.effects).toEqual([]);
+    });
+
+    it("сломанный меч падает бонусом: усиление или бонус стрелка, не мечи; поднял — +1 меч", () => {
+        const {battle, domain} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
+        const a = battle.participant(A)!;
+        battle.pickups = [];
+        const dropping = new SwordArena(SWORDS, () => BonusKindEnum.Multishot);
 
         swordsman(a, [0, Math.PI]);
         const tip = P(45, 0);
         projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
         projectile(battle, B, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
-        arena.resolve(battle, noDamage);
-        arena.resolve(battle, noDamage);
+        dropping.resolve(battle, noDamage);
+        dropping.resolve(battle, noDamage);
         expect(a.swords).toHaveLength(1);
+        expect(battle.pickups.map(p => p.content)).toEqual([bonusContent(BonusKindEnum.Multishot)]);
 
-        const box = battle.pickups.find(p => isSwordsContent(p.content))!;
-        a.position = box.position;
+        a.position = battle.pickups[0].position;
         domain.tick(at(50), 0.05);
 
         expect(battle.pickups).toEqual([]);
         expect(a.swords).toHaveLength(2);
+        expect(a.effects).toEqual([]);
+    });
+
+    it("выпадение со сломанного меча — только усиление и бонусы стрелка, по весам", () => {
+        const kinds = new Set<BonusKindEnum>();
+        for (const r of [0, 0.2, 0.4, 0.6, 0.8, 0.99]) {
+            kinds.add(new LootTable(fixed(r), domainBattleConfig.loot, 10).rollSwordDrop());
+        }
+
+        expect([...kinds].sort()).toEqual([BonusKindEnum.WeaponBoost, BonusKindEnum.FireRate, BonusKindEnum.Multishot, BonusKindEnum.Blast].sort());
     });
 });
