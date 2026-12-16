@@ -4,7 +4,7 @@ import BonusKindEnum from "../enums/bonus-kind.enum";
 /**
  * Магнит (DODGEPOINT-37): лутбокс в радиусе действующего магнита участника
  * (сила бонуса — радиус) летит к нему со скоростью speed. Несколько магнитов —
- * тянет ближайший. Остальные лутбоксы стоят.
+ * тянет ближайший. Остальные лутбоксы стоят. Оружие (и мечи) магнит не тянет (TASK-71).
  */
 export class Magnet {
     constructor(private readonly speed: number) {
@@ -16,6 +16,11 @@ export class Magnet {
             .filter(m => m.radius > 0);
 
         for (const pickup of battle.pickups) {
+            if (pickup.isWeapon()) {
+                pickup.stop();
+                continue;
+            }
+
             let nearest: {position: typeof pickup.position; distance: number} | null = null;
 
             for (const magnet of magnets) {
