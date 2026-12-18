@@ -29,11 +29,11 @@ describe("domainBattleConfig — темп боя", () => {
         }
     });
 
-    it("скорость движения 195, разгон и торможение 0.25 с (TASK-77), пуля 260 (TASK-73); автоогонь 0.96 с", () => {
+    it("скорость движения 195, разгон мгновенный (TASK-86), торможение 0.25 с (TASK-77), пуля 260 (TASK-73); автоогонь 0.96 с", () => {
         const basic = config.weapons[WeaponKindEnum.Basic];
 
         expect(config.participant.maxSpeed).toBe(195);
-        expect(config.participant.startTime).toBe(0.25);
+        expect(config.participant.startTime).toBe(0);
         expect(config.participant.stopTime).toBe(0.25);
         expect(basic.projectileSpeed).toBe(260);
         expect(basic.autoFireInterval).toBe(0.96);

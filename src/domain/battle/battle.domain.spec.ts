@@ -563,6 +563,14 @@ describe("BattleDomain", () => {
                 expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED);
             });
 
+            it("TASK-86: разгон 0 — полная скорость с первого шага", () => {
+                const {battle, domain} = movingBattle(0);
+
+                domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                ticks(domain, 0, 50);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED);
+            });
+
             it("поворот на 90° и диагональ: скорость не превышает предел", () => {
                 const {battle, domain} = movingBattle(START_TIME);
 
