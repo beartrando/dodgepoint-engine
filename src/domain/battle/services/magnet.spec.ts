@@ -36,4 +36,19 @@ describe("Магнит (TASK-71)", () => {
         expect(swords.position).toEqual(new Vec2(-100, 0));
         expect(gun.velocity.length()).toBe(0);
     });
+
+    it("летящий бонус сломанного меча не тянет, пока не упадёт (TASK-78)", () => {
+        const holder = {
+            position: new Vec2(0, 0),
+            effectStrength: (kind: BonusKindEnum) => (kind === BonusKindEnum.Magnet ? 300 : 0),
+        } as unknown as ParticipantEntity;
+        const flying = pickup("flying", bonusContent(BonusKindEnum.Blast), new Vec2(100, 0));
+        const battle = {activeParticipants: () => [holder], pickups: [flying]} as unknown as BattleEntity;
+
+        flying.launch(new Vec2(500, 0), 1250);
+        new Magnet(220).apply(battle, NOW, 0.1);
+
+        expect(flying.position).toEqual(new Vec2(100, 0));
+        expect(flying.velocity).toEqual(new Vec2(500, 0));
+    });
 });

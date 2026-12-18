@@ -653,3 +653,141 @@ describe("Мечник одинаково во всех играх; сломан
         expect([...kinds].sort()).toEqual([BonusKindEnum.WeaponBoost, BonusKindEnum.FireRate, BonusKindEnum.Multishot, BonusKindEnum.Blast].sort());
     });
 });
+
+describe("Сломанный меч падает с разлётом (TASK-78)", () => {
+    const DROP: SwordConfig = {...SWORDS, dropDistance: 100, dropTime: 0.4, dropSpread: 30};
+
+    const breakSword = (battle: BattleEntity, owner: ProfileId, enemy: ProfileId, random: number): PickupEntity => {
+        const a = battle.participant(owner)!;
+        const tip = a.position.add(new Vec2(45, 0));
+        const dropping = new SwordArena(DROP, () => BonusKindEnum.Blast, fixed(random));
+
+        swordsman(a, [0, Math.PI], 1);
+        projectile(battle, enemy, tip.add(new Vec2(0, -20)), tip.add(new Vec2(0, 20)), 1);
+        dropping.resolve(battle, noDamage);
+        expect(battle.pickups).toHaveLength(1);
+
+        return battle.pickups[0];
+    };
+
+    const fly = (pickup: PickupEntity, battle: BattleEntity, seconds: number): void => {
+        for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+            pickup.fly(0.05, battle.map);
+        }
+    };
+
+    it("вылетает наружу по направлению меча, пролетает 100 ед. за 0.4 с и падает", () => {
+        const {battle} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
+        const pickup = breakSword(battle, A, B, 0.5);
+
+        expect(pickup.position).toEqual(P(45, 0));
+        expect(pickup.isAirborne()).toBe(true);
+
+        fly(pickup, battle, 0.2);
+        expect(pickup.isAirborne()).toBe(true);
+        expect(pickup.position.x - P(45, 0).x).toBeCloseTo(75);
+
+        fly(pickup, battle, 0.2);
+        expect(pickup.isAirborne()).toBe(false);
+        expect(pickup.velocity).toEqual(Vec2.zero);
+        expect(pickup.position.x).toBeCloseTo(P(145, 0).x);
+        expect(pickup.position.y).toBeCloseTo(P(145, 0).y);
+    });
+
+    it("разброс ±30° от направления меча", () => {
+        for (const [random, degrees] of [[0, -30], [1 - 1e-12, 30]]) {
+            const {battle} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
+            const pickup = breakSword(battle, A, B, random);
+            const heading = Math.atan2(pickup.velocity.y, pickup.velocity.x);
+
+            expect(heading).toBeCloseTo(degrees * Math.PI / 180);
+        }
+    });
+
+    it("не вылетает за край карты", () => {
+        const {battle} = started([[A, P(0, 0)], [B, P(0, -1500)]]);
+        const pickup = breakSword(battle, A, B, 0.5);
+
+        pickup.position = battle.map.clamp(new Vec2(battle.map.center.x + battle.map.radius, battle.map.center.y), 14);
+        fly(pickup, battle, 0.5);
+
+        expect(pickup.position.distanceTo(battle.map.center)).toBeLessThanOrEqual(battle.map.radius - 14 + 1e-6);
+    });
+
+    it("в полёте не подобрать; упал — ничей, подбирает любой", () => {
+        const {battle, domain} = started([[A, P(0, 0)], [B, P(300, 0)]]);
+        const b = battle.participant(B)!;
+        const pickup = PickupEntity.create({
+            id: new PickupId("drop"), content: bonusContent(BonusKindEnum.Blast), position: P(300, 0), radius: new Radius(14),
+        });
+
+        pickup.launch(new Vec2(500, 0), 1250);
+        battle.addPickup(pickup);
+        domain.tick(at(50), 0.05);
+        expect(battle.pickups).toEqual([pickup]);
+
+        for (let i = 2; i <= 8; i++) {
+            domain.tick(at(50 * i), 0.05);
+        }
+
+        expect(pickup.isAirborne()).toBe(false);
+        b.position = pickup.position;
+        domain.tick(at(450), 0.05);
+        expect(battle.pickups).toEqual([]);
+    });
+});
+
+describe("Отпущенный стик — мечи равномерно по окружности (TASK-80)", () => {
+    const EVEN: SwordConfig = {...SWORDS, speed: 0, spreadTime: 0.5};
+    const gaps = (angles: number[]): number[] => {
+        const sorted = [...angles].sort((x, y) => x - y);
+
+        return sorted.map((a, i) => ((i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + 2 * Math.PI) - a));
+    };
+    const spin = (arena: SwordArena, battle: BattleEntity, seconds: number): void => {
+        for (let t = 0; t < seconds - 1e-9; t += 0.05) {
+            arena.spin(battle, 0.05);
+        }
+    };
+
+    it("кучка из 4 мечей за 0.5 с расходится почти до 90°, дальше — ровно", () => {
+        const {battle} = started([[A, P(0, 0)]]);
+        const a = battle.participant(A)!;
+        const even = new SwordArena(EVEN);
+
+        swordsman(a, [0, 0.1, 0.2, 0.3]);
+        spin(even, battle, 0.5);
+        gaps(a.swords.map(s => s.angle)).forEach(g => expect(Math.abs(g - Math.PI / 2)).toBeLessThan(0.1 * Math.PI / 2));
+
+        spin(even, battle, 1.5);
+        gaps(a.swords.map(s => s.angle)).forEach(g => expect(g).toBeCloseTo(Math.PI / 2, 3));
+    });
+
+    it("сохраняет порядок и средний поворот: кучка вокруг 0 остаётся вокруг 0", () => {
+        const {battle} = started([[A, P(0, 0)]]);
+        const a = battle.participant(A)!;
+        const even = new SwordArena(EVEN);
+
+        swordsman(a, [2 * Math.PI - 0.1, 0.1]);
+        spin(even, battle, 3);
+
+        const [first, second] = a.swords.map(s => s.angle);
+
+        expect(Math.cos(first)).toBeCloseTo(0, 3);
+        expect(Math.cos(second)).toBeCloseTo(0, 3);
+        expect(Math.sin(first)).toBeCloseTo(-1, 3);
+        expect(Math.sin(second)).toBeCloseTo(1, 3);
+    });
+
+    it("стик нажат — не выравнивает (щит)", () => {
+        const {battle} = started([[A, P(0, 0)]]);
+        const a = battle.participant(A)!;
+        const even = new SwordArena(EVEN);
+
+        swordsman(a, [0, 0.1]);
+        a.aim = new AimVector(0, 0, new Vec2(1, 0));
+        spin(even, battle, 1);
+
+        expect(a.swords[1].angle - a.swords[0].angle).toBeCloseTo(0.1);
+    });
+});

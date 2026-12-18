@@ -10,6 +10,7 @@ import ProfileId from "../../profile/value-objects/profile-id.vo";
 import Vec2 from "../../common/value-objects/vec2.vo";
 import BonusKindEnum from "../enums/bonus-kind.enum";
 import {bonusContent} from "../value-objects/loot-content.vo";
+import RandomSource, {mathRandomSource} from "./random-source";
 
 export type SwordConfig = {
     /** Радиус орбиты, ед. */
@@ -29,6 +30,14 @@ export type SwordConfig = {
     sticky: number;
     /** Хитбокс выпавшего бонуса «усиление». */
     pickupRadius: number;
+    /** Разлёт бонуса сломанного меча (TASK-78): путь, ед; нет или 0 — падает на месте. */
+    dropDistance?: number;
+    /** За сколько секунд бонус долетает и падает; нет — 0.4. */
+    dropTime?: number;
+    /** Разброс направления вылета, ± градусов от направления меча; нет — 30. */
+    dropSpread?: number;
+    /** За сколько секунд мечи расходятся на равные углы при отпущенном стике (TASK-80); нет или 0 — не выравниваются. */
+    spreadTime?: number;
 };
 
 /** Урон участнику victim от ownerId (CollisionResolver.damage). */
@@ -43,6 +52,7 @@ type Placed = {owner: ParticipantEntity; sword: SwordEntity; position: Vec2};
  * Угловая скорость меча зависит от его угла θ относительно направления правого
  * стика φ (aim.fire, длина s 0..1): ω = ω₀ · (1 − sticky · s · cos(θ − φ)) —
  * в сторону стика мечи замедляются и скапливаются (щит), напротив — ускоряются.
+ * Стик отпущен (TASK-80) — мечи за spreadTime плавно расходятся на равные углы 360°/N.
  * Здоровье восстанавливается за regenTime с.
  *
  * Столкновения (только с чужим):
@@ -54,13 +64,15 @@ type Placed = {owner: ParticipantEntity; sword: SwordEntity; position: Vec2};
  *    касается (TASK-66); длинный шаг — несколько ударов по числу прошедших интервалов.
  *    Сам меч об игрока не тупится. Бот тренировки (holdsFire) мечами не ранит.
  * Сломанный меч исчезает у владельца (сила −1) и падает бонусом: усиление, скорострельность,
- * мультивыстрел или взрыв (TASK-69).
+ * мультивыстрел или взрыв (TASK-69). Бонус вылетает наружу по направлению меча
+ * (± dropSpread), пролетает dropDistance и падает (TASK-78); подобрать — только упавший.
  */
 export class SwordArena {
     /** dropBonus — что падает со сломанного меча (TASK-69); нет — усиление. */
     constructor(
         private readonly config: SwordConfig,
         private readonly dropBonus: () => BonusKindEnum = () => BonusKindEnum.WeaponBoost,
+        private readonly random: RandomSource = mathRandomSource,
     ) {
     }
 
@@ -84,7 +96,50 @@ export class SwordArena {
                 sword.angle = SwordArena.wrap(sword.angle + base * (1 - slow) * dt);
                 sword.health = Math.min(this.config.health, sword.health + regen * dt);
             }
+
+            if (strength === 0) {
+                this.even(owner.swords, dt);
+            }
         }
+    }
+
+    /**
+     * Сдвинуть мечи к равным интервалам 360°/N (TASK-80), сохраняя их порядок по кругу
+     * и средний поворот: экспоненциально, за spreadTime — 99% пути.
+     */
+    private even(swords: SwordEntity[], dt: number): void {
+        const time = this.config.spreadTime ?? 0;
+
+        if (swords.length < 2 || time <= 0 || dt <= 0) {
+            return;
+        }
+
+        const step = 2 * Math.PI / swords.length;
+        const sorted = [...swords].sort((a, b) => a.angle - b.angle);
+        // Опорный угол — круговое среднее (θᵢ − i·step): минимальный общий сдвиг.
+        let x = 0;
+        let y = 0;
+
+        sorted.forEach((sword, i) => {
+            x += Math.cos(sword.angle - i * step);
+            y += Math.sin(sword.angle - i * step);
+        });
+
+        const origin = Math.atan2(y, x);
+        const k = 1 - Math.exp(-5 * dt / time);
+
+        sorted.forEach((sword, i) => {
+            const error = SwordArena.signed(origin + i * step - sword.angle);
+
+            sword.angle = SwordArena.wrap(sword.angle + error * k);
+        });
+    }
+
+    /** Угол в (−π, π]. */
+    private static signed(angle: number): number {
+        const a = SwordArena.wrap(angle);
+
+        return a > Math.PI ? a - 2 * Math.PI : a;
     }
 
     /** Столкновения мечей; damage — урон игроку. */
@@ -240,7 +295,7 @@ export class SwordArena {
             }
 
             item.owner.breakSword(item.sword);
-            battle.addPickup(PickupEntity.create({
+            const pickup = PickupEntity.create({
                 id: battle.nextPickupId(),
                 kind: PickupKindEnum.Lootbox,
                 rarity: RarityEnum.Common,
@@ -249,8 +304,27 @@ export class SwordArena {
                 content: bonusContent(this.dropBonus()),
                 position: battle.map.clamp(item.position, 0),
                 radius: new Radius(this.config.pickupRadius),
-            }));
+            });
+
+            this.launch(pickup, item.sword.angle);
+            battle.addPickup(pickup);
         }
+    }
+
+    /** Разлёт (TASK-78): наружу по углу меча ± dropSpread, равнозамедленно на dropDistance за dropTime. */
+    private launch(pickup: PickupEntity, angle: number): void {
+        const distance = this.config.dropDistance ?? 0;
+        const time = this.config.dropTime ?? 0.4;
+
+        if (distance <= 0 || time <= 0) {
+            return;
+        }
+
+        const spread = (this.config.dropSpread ?? 30) * Math.PI / 180;
+        const heading = angle + (this.random.next() * 2 - 1) * spread;
+        const speed = 2 * distance / time;
+
+        pickup.launch(new Vec2(Math.cos(heading), Math.sin(heading)).scale(speed), speed / time);
     }
 
     private static wrap(angle: number): number {

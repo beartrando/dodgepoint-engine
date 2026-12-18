@@ -108,12 +108,12 @@ export const domainBattleConfig = {
          * гасится равномерно. 0 — мгновенная остановка. Выбывание, выход и потеря
          * связи — остановка сразу.
          */
-        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 0.5),
+        stopTime: env("BATTLE_PARTICIPANT_STOP_TIME", 0.25),
         /**
          * Разгон с места до полной скорости, секунды (TASK-54): скорость меняется к
          * целевой равномерно, смена направления — тоже плавно. 0 — мгновенно.
          */
-        startTime: env("BATTLE_PARTICIPANT_START_TIME", 0.5),
+        startTime: env("BATTLE_PARTICIPANT_START_TIME", 0.25),
         /**
          * Вход в бой мечником с одним мечом (TASK-64), во всех играх и у ботов; стрельба —
          * после подбора оружия-стрельбы. 0 — входит стрелком (в Spin Sword Arena мечи всегда).
@@ -128,7 +128,7 @@ export const domainBattleConfig = {
         /** Неуязвимость после попадания, с. */
         invulnerability: env("BATTLE_PARTICIPANT_INVULNERABILITY", 0),
         /** Неуязвимость участника при входе в битву (старт битвы или добор в идущую), с. */
-        spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 5),
+        spawnInvulnerability: env("BATTLE_PARTICIPANT_SPAWN_INVULNERABILITY", 1),
         /** Минимальная дистанция между участниками при появлении. */
         spawnMinDistance: env("BATTLE_PARTICIPANT_SPAWN_MIN_DISTANCE", 400),
         /** Сколько секунд участник может быть без связи, прежде чем выйдет из битвы. */
@@ -366,6 +366,14 @@ export const domainBattleConfig = {
          * × (1 − sticky), напротив — × (1 + sticky).
          */
         sticky: env("BATTLE_SWORD_STICKY", 0.75),
+        /** При отпущенном стике мечи расходятся на равные углы за столько секунд (TASK-80). */
+        spreadTime: env("BATTLE_SWORD_SPREAD_TIME", 0.5),
+        /** Бонус сломанного меча вылетает на столько ед. (TASK-78). */
+        dropDistance: env("BATTLE_SWORD_DROP_DISTANCE", 100),
+        /** …и падает через столько секунд. */
+        dropTime: env("BATTLE_SWORD_DROP_TIME", 0.4),
+        /** Разброс направления вылета, ± градусов. */
+        dropSpread: env("BATTLE_SWORD_DROP_SPREAD", 30),
     },
 
     pickup: {

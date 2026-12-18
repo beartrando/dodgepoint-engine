@@ -546,6 +546,23 @@ describe("BattleDomain", () => {
                 expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED);
             });
 
+            it("TASK-77: разгон 0.25 с — разворот на противоположное за 0.5 с, через ноль на 0.25 с", () => {
+                const {battle, domain} = movingBattle(0.25);
+
+                domain.move(move(A, {move: MoveVector.create(1, 0)}), T0);
+                ticks(domain, 0, 300);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(SPEED);
+
+                domain.move(move(A, {move: MoveVector.create(-1, 0)}), at(300));
+                ticks(domain, 300, 550);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(0);
+
+                ticks(domain, 550, 750);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED * 0.8);
+                ticks(domain, 750, 800);
+                expect(battle.participant(A)!.velocity.x).toBeCloseTo(-SPEED);
+            });
+
             it("поворот на 90° и диагональ: скорость не превышает предел", () => {
                 const {battle, domain} = movingBattle(START_TIME);
 

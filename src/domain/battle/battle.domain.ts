@@ -59,7 +59,7 @@ export const buildBattleOperations = (
     const finishRule = new BattleFinishRule();
     const targetSelector = new TargetSelector(config.targeting.switchMargin);
     const lootTable = new LootTable(random, config.loot, config.participant.maxLives, config.patterns.kinds, config.swords.health);
-    const swordArena = new SwordArena({...config.swords, pickupRadius: config.pickup.radius}, () => lootTable.rollSwordDrop());
+    const swordArena = new SwordArena({...config.swords, pickupRadius: config.pickup.radius}, () => lootTable.rollSwordDrop(), random);
     const pickupSpawner = new PickupSpawner(spawnPointResolver, config.pickup, lootTable, random);
     const firer = new WeaponFirer(config.patterns);
     const participantFactory = new ParticipantFactory(spawnPointResolver, config);

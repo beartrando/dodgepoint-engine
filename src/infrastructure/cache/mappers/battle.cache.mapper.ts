@@ -133,6 +133,8 @@ type PickupCache = {
     position: Vec2Cache;
     velocity?: Vec2Cache;
     radius: number;
+    /** Торможение летящего бонуса (TASK-78); нет — лежит. */
+    deceleration?: number;
     /** Нет до DODGEPOINT-38 → сердце. */
     content?: LootContent;
 };
@@ -303,6 +305,7 @@ export class BattleCacheMapper {
                 position: vec(p.position),
                 velocity: vec(p.velocity),
                 radius: p.radius.value,
+                deceleration: p.deceleration || undefined,
                 content: p.content,
             })),
             createdAt: battle.createdAt.toISOString(),
@@ -402,6 +405,7 @@ export class BattleCacheMapper {
                 position: toVec(p.position),
                 velocity: p.velocity ? toVec(p.velocity) : undefined,
                 radius: new Radius(p.radius),
+                deceleration: p.deceleration,
                 content: p.content,
             })),
             createdAt: new Date(battle.createdAt),

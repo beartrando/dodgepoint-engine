@@ -168,6 +168,11 @@ export class CollisionResolver {
      * нужен (TASK-55); касается нескольких — за шаг берёт одно, ближайшее.
      */
     private collector(battle: BattleEntity, pickup: PickupEntity): ParticipantEntity | null {
+        // Летящий бонус сломанного меча не подобрать, пока не упадёт (TASK-78).
+        if (pickup.isAirborne()) {
+            return null;
+        }
+
         const touching = battle.participants.filter(p => this.pickupTouchRule.calculate(p, pickup));
 
         if (!pickup.isWeapon()) {

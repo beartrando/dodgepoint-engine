@@ -115,6 +115,10 @@ export class BattleTickOperation {
             participant.moveBy(dt, entity.map);
         }
 
+        for (const pickup of entity.pickups) {
+            pickup.fly(dt, entity.map);
+        }
+
         this.magnet.apply(entity, now, dt);
         this.swords?.spin(entity, dt);
 
