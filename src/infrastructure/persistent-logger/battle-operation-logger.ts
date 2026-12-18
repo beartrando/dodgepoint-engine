@@ -62,9 +62,12 @@ export class BattleOperationLogger {
         }
     }
 
-    /** BattleStart отклонён: битвы нет или игрок в неё не принят. */
-    joinRejected(battleId: BattleId, profileId: ProfileId, reason: "battle_not_found" | "not_admitted", at: Date): void {
-        this.write(BattleOperation.ParticipantJoinRejected, battleId, profileId, at, {reason});
+    /**
+     * BattleStart отклонён: битвы нет или игрок в неё не принят. is_bot — со слов
+     * клиента (тип в BattleStart, TASK-84): в списках битвы отклонённого нет.
+     */
+    joinRejected(battleId: BattleId, profileId: ProfileId, reason: "battle_not_found" | "not_admitted", isBot: boolean, at: Date): void {
+        this.write(BattleOperation.ParticipantJoinRejected, battleId, profileId, at, {reason, is_bot: isBot});
     }
 
     /** matchmaking.matched отклонён (TASK-35): битва уже завершена. */

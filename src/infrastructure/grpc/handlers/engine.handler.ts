@@ -1,5 +1,6 @@
 import * as engineProto from '../../../contracts/proto/engine';
 import * as emptyProto from '../../../contracts/proto/common/empty';
+import * as battleProto from '../../../contracts/proto/battle';
 import logger from "@shared/logger";
 import {injectTraceparent, runWithTraceparent} from "@shared/otel";
 import type {MessageLogger} from "@shared/persistent-logger";
@@ -44,6 +45,7 @@ export class EngineHandler {
                             const accepted = await this.battleService.join(
                                 new BattleId(event.start.battleId),
                                 new ProfileId(event.start.profileId),
+                                event.start.type === battleProto.ParticipantType.PARTICIPANT_TYPE_BOT,
                             );
 
                             call.write(engineProto.BattleResponse.create({

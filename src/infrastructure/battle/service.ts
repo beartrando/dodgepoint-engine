@@ -156,9 +156,10 @@ export class BattleService {
 
     /**
      * Игрок подключился к битве (BattleStart).
+     * @param isBot — клиент назвался ботом (для журнала отказов, TASK-84).
      * @returns false — engine игрока не принимал или битвы нет: клиент повторит позже.
      */
-    async join(battleId: BattleId, profileId: ProfileId): Promise<boolean> {
+    async join(battleId: BattleId, profileId: ProfileId, isBot: boolean = false): Promise<boolean> {
         void this.messageLogger.logIn(BATTLE_JOIN_PATH, {battleId: battleId.value, profileId: profileId.value});
 
         const now = new Date();
@@ -166,12 +167,12 @@ export class BattleService {
 
         if (!result) {
             void this.messageLogger.logOut(BATTLE_JOIN_PATH, {battleId: battleId.value, accepted: false});
-            this.operations?.joinRejected(battleId, profileId, "battle_not_found", now);
+            this.operations?.joinRejected(battleId, profileId, "battle_not_found", isBot, now);
             return false;
         }
 
         if (!result.accepted) {
-            this.operations?.joinRejected(battleId, profileId, "not_admitted", now);
+            this.operations?.joinRejected(battleId, profileId, "not_admitted", isBot, now);
         }
 
         this.operations?.events(result.battle, result.events, now);

@@ -86,7 +86,7 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
         await service.join(BATTLE_ID, A);
         await service.join(BATTLE_ID, B);
         await service.join(BATTLE_ID, BOT);
-        await service.join(BATTLE_ID, new ProfileId("stranger"));
+        await service.join(BATTLE_ID, new ProfileId("stranger"), true);
         await service.join(new BattleId("missing"), A);
         await service.disconnect(BattleDisconnect.create({battleId: BATTLE_ID, profileId: B}));
         // повтор того же отключения (error и close сокета, второй сокет) — не новое событие (TASK-52)
@@ -121,8 +121,9 @@ describe("BattleOperationLogger: журнал операций битвы (TASK-
 
         expect(logged[0].fields).toMatchObject({player_ids: ["a", "b", "bot"], bot_ids: ["bot"], joined_ids: ["a", "b", "bot"]});
         expect(logged[4].fields).toMatchObject({is_bot: true});
-        expect(logged[5].fields).toMatchObject({reason: "not_admitted"});
-        expect(logged[6].fields).toMatchObject({battle_id: "missing", reason: "battle_not_found"});
+        // TASK-84: is_bot у отказа — со слов клиента.
+        expect(logged[5].fields).toMatchObject({reason: "not_admitted", is_bot: true});
+        expect(logged[6].fields).toMatchObject({battle_id: "missing", reason: "battle_not_found", is_bot: false});
         expect(logged[8].fields).toMatchObject({reason: ParticipantLeftReasonEnum.Left, is_bot: false, state: "Left"});
         expect(logged[10].fields).toMatchObject({reason: ParticipantLeftReasonEnum.DisconnectTimeout});
 
