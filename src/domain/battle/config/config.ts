@@ -350,7 +350,7 @@ export const domainBattleConfig = {
         /** Радиус орбиты, ед от центра владельца. */
         orbit: env("BATTLE_SWORD_ORBIT", 45),
         /** Хитбокс меча. */
-        radius: env("BATTLE_SWORD_RADIUS", 9),
+        radius: env("BATTLE_SWORD_RADIUS", 18),
         /** Здоровье меча. */
         health: env("BATTLE_SWORD_HEALTH", 2),
         /** За сколько секунд здоровье восстанавливается с нуля до полного. */
